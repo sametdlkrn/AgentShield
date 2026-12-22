@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added `start [branch]`: creates a branch from the newest default branch, records the task, and shows the complete approval line for GitHub. It asks for missing parts of the contract.
+- Added `finish`: checks the scope, runs the acceptance commands, then commits and pushes after you confirm, and shows the address for the pull request.
+- `task create` also shows the complete approval line when the repository has the GitHub checks.
+- Added `scripts/shield.js`, which runs the AgentShield version on `main` for work on AgentShield itself.
 - Added `premerge <branch> --into <ref> --approvals <file>` and the GitHub check `AgentShield premerge`: each pull request is tried together with every other open branch that has an approved task, before either is merged. A problem that another branch has by itself does not fail the check.
 - `combine` no longer reports a certain conflict when the other branch changes dependencies, because the temporary copy may only lack a package.
 - Added `undo-plan <taskId> --from <ref>`: tries in a temporary copy whether one task can be undone, runs the acceptance commands of the remaining tasks and of open branches (`--with`), and prints the commands for the undo. It says when the work cannot be separated and changes nothing itself.

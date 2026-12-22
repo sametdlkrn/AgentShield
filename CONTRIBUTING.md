@@ -11,6 +11,17 @@ npm test
 npm run check
 ```
 
+## Tasks
+
+`main` accepts only pull requests with an approved task. Start and finish one with the AgentShield version on `main`, so a change is not judged by itself:
+
+```bash
+node scripts/shield start feature/my-change
+node scripts/shield finish
+```
+
+The script builds that version when `main` has changed. Run `npm ci` once before.
+
 ## Guidelines
 
 - Keep changes scoped and modular.

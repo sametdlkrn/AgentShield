@@ -75,6 +75,30 @@ agentshield scan
 agentshield check
 ```
 
+## 🏁 One Task, Two Commands
+
+You run both commands yourself, in any git repository with at least one commit. `init` is not needed.
+
+```bash
+agentshield start feature/login --scope "Login form" --files "src/ui/**,src/forms/**" \
+  --preserve "Existing sessions stay valid" --accept "npm test" --behavior-command "1: 1"
+
+# the agent works
+
+agentshield finish --claim "1: All tests pass"
+```
+
+`start` gets the newest default branch, creates your branch from it, and records the [task contract](#task-contracts). In a terminal it asks for the parts you leave out, so `agentshield start` alone is enough. It never fills one in by itself. If the repository has the [GitHub checks](#-github-checks), it shows the complete line for `AGENTSHIELD_APPROVALS` and copies it on Windows and macOS. Otherwise it shows the approval code. It stops when uncommitted files are left, because they would count as the agent's work.
+
+`finish` checks the scope, runs the acceptance commands, and records the claims. Only when all of that passes does it list the files, ask, commit them with the task record, push, and show the address for the pull request. If you answer no or the push fails, run it again: the tests are not repeated while the code is the same.
+
+- `--from <branch>` and `--into <branch>` name a branch other than the default one.
+- `-m <message>` sets the commit message. Otherwise it is the scope.
+- `--no-push` only commits. See the result with `agentshield report --require-accepted --approved <code>`.
+- `--yes` commits and pushes without asking.
+
+AgentShield never writes the GitHub variable itself. An agent on your computer could then do the same.
+
 ## 🧪 Example
 
 ```bash
@@ -120,6 +144,8 @@ AgentShield protects your project from AI mistakes.
 ## 🧰 CLI Commands
 
 ```bash
+agentshield start <branch>
+agentshield finish
 agentshield init
 agentshield scan
 agentshield update-context

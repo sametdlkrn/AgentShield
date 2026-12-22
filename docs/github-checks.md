@@ -27,15 +27,17 @@ It runs when a pull request is opened or gets new commits, and tests the other b
 
 ## For each task
 
-1. Create the branch, then create the task yourself with `agentshield task create`, and keep the approval code.
-2. Open **Settings > Secrets and variables > Actions > Variables**. In the repository variable `AGENTSHIELD_APPROVALS`, add one line with the branch name and the code. Do this before you open the pull request:
+1. Run `agentshield start <branch>` yourself. It creates the branch and the task, and shows the line for the next step.
+2. Open **Settings > Secrets and variables > Actions > Variables**. In the repository variable `AGENTSHIELD_APPROVALS`, add that whole line, with the branch name and the code. Do this before you open the pull request:
 
    ```text
    feature/login 7KQ2-9XWM-4T8C-P13N
    ```
 
    A branch with several tasks gets one line for each. Keep the lines of other open branches: the premerge check knows them only from here. Remove a line after its branch is merged.
-3. When the work is done, run `agentshield task complete` with the claims, and commit `AGENT_TASKS.md` with the change.
+3. When the work is done, run `agentshield finish` with the claims. After you confirm, it commits the change with `AGENT_TASKS.md`, pushes it, and shows where to open the pull request.
+
+The single steps also work: `agentshield task create` on a branch you made, then `agentshield task complete`, and your own commit and push.
 
 If you decide to allow something the contract did not, create a new task with `agentshield task create --replaces <approval code>` and the wider options, run `task complete` for it, and commit `AGENT_TASKS.md`. Then put the new code in the variable in place of the old one and run the checks again.
 

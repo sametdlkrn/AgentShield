@@ -1,4 +1,5 @@
 src/**
+scripts/**
 dist/**/*.map
 dist/**/*.d.ts
 AGENT_CONTEXT.md

@@ -39,6 +39,11 @@ function createRunner(root: string, env: NodeJS.ProcessEnv): GitRunner {
   });
 }
 
+/** The user's own git, with their settings and hooks. */
+export function userGit(root: string): GitRunner {
+  return createRunner(root, process.env);
+}
+
 function withConfig(env: NodeJS.ProcessEnv, settings: [string, string][]): NodeJS.ProcessEnv {
   const result = { ...env };
   let count = Number(env.GIT_CONFIG_COUNT) || 0;
