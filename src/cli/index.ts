@@ -7,11 +7,12 @@ import { Command } from "commander";
 import pc from "picocolors";
 import simpleGit from "simple-git";
 import { loadConfig, writeDefaultConfig } from "../config/config";
+import { approvalCode } from "../core/approval";
 import { runAdvancedAnalyzer } from "../core/advancedAnalyzer";
 import { completionExitCode } from "../core/claims";
 import { scanProject, writeContext } from "../core/projectScanner";
 import { renderReportMarkdown } from "../core/report";
-import { createReport } from "../core/reportCollector";
+import { ApprovalError, createReport } from "../core/reportCollector";
 import { checkChanges, failOnRiskExitCode, isCheckPassing, isVerified } from "../core/risk";
 import { detectTaskOverlaps, ensureTasksFile, createTask, listTasks, verifyAndCompleteTask } from "../core/tasks";
 import { getGitChanges, revertToHead } from "../git/gitClient";
@@ -86,6 +87,7 @@ function serializeCheckResult(result: Awaited<ReturnType<typeof checkChanges>>):
     gitError: result.gitError,
     baseCommit: result.baseCommit,
     editedTaskIds: result.editedTaskIds,
+    unmatchedApprovals: result.unmatchedApprovals,
     changedFiles: result.changedFiles,
     findings: result.findings,
     protectedWarnings: result.protectedWarnings,
@@ -214,6 +216,8 @@ async function analyze(root: string, useAi: boolean): Promise<void> {
   }
 }
 
+const collect = (value: string, previous: string[]): string[] => [...previous, value];
+
 const program = new Command();
 
 program
@@ -241,10 +245,11 @@ program
   .command("check")
   .description("Analyze git diff risk")
   .option("--json", "Print machine-readable JSON")
+  .option("--approved <code>", "Approval code from task create; only matching tasks set the limits (repeatable)", collect, [])
   .option("--fail-on-risk", "Exit with code 2 on a policy violation (risk above allowedRiskLevel or files outside task scope), 1 when changes could not be checked")
   .action((options) => run(async () => {
     const root = normalizeRoot(program.opts().cwd);
-    const result = await checkChanges(root, await loadConfig(root));
+    const result = await checkChanges(root, await loadConfig(root), options.approved);
     if (options.json) {
       console.log(serializeCheckResult(result));
     } else {
@@ -298,8 +303,6 @@ program
   .description("Suggest and optionally revert files outside active task scope")
   .action(() => run(async () => revertUnrelated(normalizeRoot(program.opts().cwd))));
 
-const collect = (value: string, previous: string[]): string[] => [...previous, value];
-
 const task = program.command("task").description("Manage AgentShield task locks");
 
 task
@@ -313,6 +316,7 @@ task
   .description("Create an active task")
   .action((options) => run(async () => {
     const root = normalizeRoot(program.opts().cwd);
+    const config = await loadConfig(root);
     const created = await createTask(root, {
       agentName: options.agent,
       scope: options.scope,
@@ -330,6 +334,10 @@ task
     if (!created.baseCommit) {
       console.log(pc.yellow("No commit found. Committed changes will not be measured for this task."));
     }
+    console.log("");
+    console.log(`Approval code: ${approvalCode(created, config)}`);
+    console.log("Keep this code where the agent cannot change it. It is not a secret, and it is not shown again.");
+    console.log("Pass it to check and report with --approved.");
   }));
 
 task
@@ -364,11 +372,19 @@ program
   .argument("<taskId>", "Task id")
   .option("--json", "Print JSON instead of Markdown")
   .option("--out <directory>", "Write <taskId>.json and <taskId>.md to this directory")
+  .option("--approved <code>", "Approval code from task create; runs the acceptance commands again and is needed for an accepted verdict")
   .option("--require-accepted", "Exit with code 2 when the verdict is rejected, 1 when evidence is insufficient")
   .description("Build the decision report for one task")
   .action((taskId, options) => run(async () => {
     const root = normalizeRoot(program.opts().cwd);
-    const report = await createReport(root, await loadConfig(root), taskId);
+    const config = await loadConfig(root);
+    const report = await createReport(root, config, taskId, options.approved).catch((error) => {
+      if (!(error instanceof ApprovalError)) throw error;
+      console.error(pc.red(error.message));
+      process.exitCode = 2;
+      return undefined;
+    });
+    if (!report) return;
     const json = `${JSON.stringify(report, null, 2)}\n`;
     const markdown = renderReportMarkdown(report);
 

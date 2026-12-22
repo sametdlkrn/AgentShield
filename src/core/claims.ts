@@ -32,21 +32,25 @@ export function evaluateClaims(claims: string[], evidence: CommandEvidence[]): T
   });
 }
 
-function runCommand(root: string, command: string): Promise<number | null> {
+function runCommand(root: string, command: string, output: "inherit" | "stderr"): Promise<number | null> {
   return new Promise((resolve) => {
     // shell: true means cmd.exe on Windows and /bin/sh elsewhere.
     // Output goes straight to the terminal; it is not recorded because it may contain secrets.
-    const child = spawn(command, { cwd: root, shell: true, stdio: ["ignore", "inherit", "inherit"] });
+    const child = spawn(command, { cwd: root, shell: true, stdio: ["ignore", output === "stderr" ? 2 : "inherit", "inherit"] });
     child.on("error", () => resolve(null));
     child.on("close", (code) => resolve(code));
   });
 }
 
-/** Runs the commands stored in the user's task record, in order. */
-export async function runAcceptanceCommands(root: string, commands: string[]): Promise<CommandEvidence[]> {
+/** Runs the commands stored in the user's task record, in order. "stderr" keeps their output out of a report on stdout. */
+export async function runAcceptanceCommands(
+  root: string,
+  commands: string[],
+  output: "inherit" | "stderr" = "inherit"
+): Promise<CommandEvidence[]> {
   const evidence: CommandEvidence[] = [];
   for (const command of commands) {
-    const exitCode = await runCommand(root, command);
+    const exitCode = await runCommand(root, command, output);
     evidence.push({ command, exitCode, ranAt: new Date().toISOString() });
   }
   return evidence;

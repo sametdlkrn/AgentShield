@@ -90,7 +90,7 @@ function scopeChecks(input: ReportInput): ReportCheck[] {
   const checks: ReportCheck[] = [{
     id: "scope.record",
     section: "scope",
-    title: "Task record is unchanged since it was created",
+    title: "Task record is the one you approved",
     ...input.record
   }, {
     id: "scope.defined",

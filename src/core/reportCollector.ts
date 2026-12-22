@@ -1,7 +1,8 @@
 import path from "node:path";
 import fs from "fs-extra";
 import simpleGit from "simple-git";
-import { evidenceStatus } from "./claims";
+import { findApprovedTask, UNMATCHED_APPROVAL } from "./approval";
+import { evidenceStatus, runAcceptanceCommands } from "./claims";
 import { getGitChanges } from "../git/gitClient";
 import { buildReport, DecisionReport, MeasuredChange, ReportEvidence, ReportItem } from "./report";
 import { matchesAnyPath } from "./pathMatcher";
@@ -105,13 +106,14 @@ async function measureChange(
   }
 }
 
-function recordEvidence(task: AgentTask): ReportEvidence {
+function recordEvidence(task: AgentTask, approved: boolean): ReportEvidence {
   if (isContractEdited(task)) {
     return { status: "failed", detail: "The task record no longer matches the digest AgentShield wrote." };
   }
-  return task.contractDigest
-    ? { status: "passed", detail: "The task record matches the digest AgentShield wrote." }
-    : missing("The task record has no digest, so later edits cannot be detected.");
+  // An agent can write a record with a valid digest, so only the user's code shows whose contract this is.
+  return approved
+    ? { status: "passed", detail: "The task record and the project rules match the approval code." }
+    : missing("No approval code was given, so nothing shows that this is the task you created. Pass --approved with the code from task create.");
 }
 
 /** Applies the same policy as `check --fail-on-risk`, but to this task's change and scope only. */
@@ -138,13 +140,48 @@ function policyEvidence(config: AgentShieldConfig, task: AgentTask, change: Meas
   };
 }
 
-export async function createReport(root: string, config: AgentShieldConfig, taskId: string): Promise<DecisionReport> {
+/** The approval code matches no record with this id, so there is no trusted contract to report on. */
+export class ApprovalError extends Error {}
+
+async function selectTask(root: string, config: AgentShieldConfig, taskId: string, approval?: string): Promise<AgentTask> {
   const matches = (await listTasks(root)).filter((item) => item.id === taskId);
+  if (approval !== undefined) {
+    const task = findApprovedTask(matches, config, approval);
+    if (!task) {
+      throw new ApprovalError(`${taskId} is not approved. ${UNMATCHED_APPROVAL}`);
+    }
+    return task;
+  }
   if (matches.length !== 1) {
     throw new Error(matches.length ? `More than one task has the id ${taskId}.` : `Task not found: ${taskId}`);
   }
+  return matches[0];
+}
 
-  const [task] = matches;
+/** Replaces recorded results, which an agent could have written, with results from running the commands now. */
+async function withFreshEvidence(root: string, task: AgentTask): Promise<AgentTask> {
+  const evidence = await runAcceptanceCommands(root, task.acceptanceCommands, "stderr");
+  return {
+    ...task,
+    evidence,
+    claims: task.claims?.map((claim) => ({
+      ...claim,
+      status: evidenceStatus(evidence.find((item) => item.command === claim.command))
+    }))
+  };
+}
+
+/** With an approval code the acceptance commands are run again. The task record is not changed. */
+export async function createReport(
+  root: string,
+  config: AgentShieldConfig,
+  taskId: string,
+  approval?: string
+): Promise<DecisionReport> {
+  const recorded = await selectTask(root, config, taskId, approval);
+  const record = recordEvidence(recorded, approval !== undefined);
+  // An edited record fails the report anyway.
+  const task = approval !== undefined && record.status === "passed" ? await withFreshEvidence(root, recorded) : recorded;
   const { change, reason } = await measureChange(root, config, task);
   const lastChangeAt = change ? await lastChangeTime(root, change.files) : undefined;
   const items = (texts: string[], evidence: (text: string) => ReportEvidence): ReportItem[] =>
@@ -154,10 +191,11 @@ export async function createReport(root: string, config: AgentShieldConfig, task
     generatedAt: new Date().toISOString(),
     task,
     protectedPaths: config.protectedPaths,
-    record: recordEvidence(task),
+    record,
     change,
     changeMissingReason: reason,
-    policy: change && policyEvidence(config, task, change),
+    // The recorded task: its digest covers the recorded results, not the fresh ones.
+    policy: change && policyEvidence(config, recorded, change),
     behaviors: items(task.protectedBehaviors, (text) => behaviorEvidence(task, text, lastChangeAt)),
     claims: task.claims?.map((claim) => ({ text: claim.text, evidence: claimEvidence(task, claim, lastChangeAt) })),
     acceptance: items(task.acceptanceCommands, (command) => commandEvidence(task, command, lastChangeAt))

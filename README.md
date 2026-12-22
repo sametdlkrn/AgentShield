@@ -144,6 +144,8 @@ agentshield task create --agent codex --scope "Login form" \
 
 The task records the current commit. `agentshield check` then measures everything changed since that commit, including changes the agent has already committed. With several active tasks it measures from their common ancestor. `--files` is required; pass `"**"` to allow every file on purpose.
 
+Create the task yourself, not through the agent. `task create` prints an approval code; see [Approval codes](#approval-codes).
+
 Close the task with the agent's completion claims. A leading number links a claim to that acceptance command:
 
 ```bash
@@ -154,7 +156,34 @@ AgentShield runs the acceptance commands from the task record and never runs cla
 
 Acceptance commands run with your permissions, through `cmd.exe` on Windows (not PowerShell) and `/bin/sh` elsewhere. A missing command shows as `refuted` on Windows, because `cmd.exe` reports it as an ordinary failure. They are not run when the record was edited by hand after AgentShield wrote it.
 
-Each record carries a digest of its contract. `check` reports a record that was edited by hand, and `--fail-on-risk` rejects it. To change a contract, complete the task and create a new one. The digest catches edits, not a determined agent: anyone who can run AgentShield can also write a valid record, and a deleted record leaves only the "Task scope file changed" finding.
+Each record carries a digest of its contract. `check` reports a record that was edited by hand, and `--fail-on-risk` rejects it. To change a contract, complete the task and create a new one. The digest catches edits, not a determined agent: anyone who can run AgentShield can also write a valid record, delete one, or add another. Approval codes close that gap.
+
+### Approval codes
+
+`task create` prints a code such as `7KQ2-9XWM-4T8C-P13N`. Keep it where the agent cannot change it, for example in a note on your phone, and run the check yourself:
+
+```bash
+agentshield check --fail-on-risk --approved <code>
+agentshield report <taskId> --require-accepted --approved <code>
+```
+
+The code is a digest of the task contract and the rules in `agentshield.config.json`. It is not a secret; the agent gains nothing by reading it. It is not shown again, so create a new task if you lose it or if you change those rules.
+
+With the code, these no longer pass:
+
+- deleting, editing or replacing the task record,
+- adding a wider task, or closing the task to end its limits,
+- loosening `agentshield.config.json`,
+- writing a passing result into the record: `report` runs the acceptance commands again.
+
+Without the code, `check` still works but can be bypassed in these ways, and `report` never says `accepted`.
+
+What the code does not cover:
+
+- An agent under your user account can change AgentShield itself, or the output you read. For a result that does not depend on that machine, run the same command in CI or on another computer, with an AgentShield copy the agent did not touch.
+- Git can be told to hide changes, for example with `git update-index --assume-unchanged` or `.git/info/exclude`. A fresh clone does not have these settings.
+- Acceptance commands run code the agent may have written. Keep the tests that matter outside `--files`.
+- AgentShield detects these changes. It does not prevent them.
 
 ## 📋 Decision Report
 
@@ -162,18 +191,18 @@ Each record carries a digest of its contract. `check` reports a record that was 
 agentshield report <taskId>
 agentshield report <taskId> --json
 agentshield report <taskId> --out ../agentshield-reports
-agentshield report <taskId> --require-accepted
+agentshield report <taskId> --require-accepted --approved <code>
 ```
 
 The report covers one task: its scope, everything changed since its starting commit, its protected behaviors, its completion claims, and its acceptance commands. The verdict is one of:
 
-- `accepted`: every check passed.
+- `accepted`: every check passed, and the approval code matches the task.
 - `rejected`: at least one check failed, for example a file outside the scope or a failed command.
 - `insufficient_evidence`: nothing failed, but something was never recorded or shown. The report lists each gap.
 
-A protected behavior counts as preserved only when a claim with the same text is linked to a passing acceptance command. A protected file needs its own entry in `--files`; a wider glob does not cover it. A command result older than the latest file change does not count, so run `task complete` again after further edits.
+A protected behavior counts as preserved only when a claim with the same text is linked to a passing acceptance command. A protected file needs its own entry in `--files`; a wider glob does not cover it. With `--approved`, the report runs the acceptance commands itself. Without it, the recorded results are shown, and one older than the latest file change does not count.
 
-`--out` writes `<taskId>.json` and `<taskId>.md`. Choose a folder outside the project, or the reports count as changed files. `--require-accepted` exits with `0` for accepted, `2` for rejected, and `1` for insufficient evidence.
+`--out` writes `<taskId>.json` and `<taskId>.md`. Choose a folder outside the project, or the reports count as changed files. `--require-accepted` exits with `0` for accepted, `2` for rejected, and `1` for insufficient evidence. A code that matches no record exits with `2` and prints no report.
 
 ## 🧠 Advanced AI Analysis (Pro)
 

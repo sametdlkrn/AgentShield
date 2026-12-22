@@ -38,6 +38,8 @@ export interface CheckResult {
   baseCommit: string | null;
   /** Tasks whose record no longer matches the digest written by AgentShield. */
   editedTaskIds: string[];
+  /** Approval codes that match no task record. Undefined when the check was run without codes. */
+  unmatchedApprovals?: string[];
 }
 
 export type ClaimStatus = "verified" | "refuted" | "unproven";

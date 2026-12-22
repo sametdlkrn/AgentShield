@@ -172,7 +172,8 @@ export async function createTask(root: string, input: CreateTaskInput): Promise<
     : `${markdown.trim()}\n\n${rendered}`;
 
   await fs.writeFile(path.join(root, TASKS_FILE), updated, "utf8");
-  return task;
+  // As it will be read back, so an approval code computed from it matches later.
+  return parseTasks(rendered)[0];
 }
 
 export async function completeTask(

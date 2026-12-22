@@ -40,7 +40,7 @@ Exit codes:
 
 - `0`: changes were checked and are within policy.
 - `1`: changes could not be checked, for example because git failed or the folder is not a git repository.
-- `2`: policy violated. The risk exceeds `allowedRiskLevel`, a changed file is outside the active task scope, or a task record was edited by hand. Scope and record violations fail at every `allowedRiskLevel`.
+- `2`: policy violated. The risk exceeds `allowedRiskLevel`, a changed file is outside the active task scope, a task record was edited by hand, or an `--approved` code matches no task record. Scope, record and approval violations fail at every `allowedRiskLevel`.
 
 `AGENT_TASKS.md` and `AGENT_CONTEXT.md` are written by AgentShield itself, so they do not count as out of scope. A change to `AGENT_TASKS.md` is still reported while a task is active, because it can widen the allowed files.
 

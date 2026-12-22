@@ -94,6 +94,8 @@ export function formatProblem(result: CheckResult): string[] {
       lines.push(`Outside assigned agent scope${shortFile(finding.file)}`);
     } else if (finding.message === "Task record edited after creation") {
       lines.push(`Task record edited after creation: ${finding.detail}`);
+    } else if (finding.message === "Approved task not found" || finding.message === "Task without an approval code ignored") {
+      lines.push(`${finding.message}: ${finding.detail}`);
     } else if (finding.message === "Task scope file changed") {
       lines.push(`Task scope file changed${shortFile(finding.file)}. Confirm the allowed files are still the ones you set.`);
     } else if (finding.message === "File deletion detected" || finding.message === "Large deletion detected") {
@@ -141,6 +143,10 @@ export function formatWhyItMatters(result: CheckResult): string[] {
       reasons.add("Outside assigned agent scope means the AI may be drifting from the requested task.");
     } else if (finding.message === "Task record edited after creation") {
       reasons.add("The limits in this record may not be the ones you set. Restore it, or complete the task and create a new one.");
+    } else if (finding.message === "Approved task not found") {
+      reasons.add("Without the task you approved, nothing shows which files the agent was allowed to change.");
+    } else if (finding.message === "Task without an approval code ignored") {
+      reasons.add("A task you did not approve cannot widen what counts as allowed.");
     } else if (finding.message === "Task scope file changed") {
       reasons.add("The scope check trusts this file, so an edit here can widen what counts as allowed.");
     } else if (finding.message === "File deletion detected" || finding.message === "Large deletion detected") {
@@ -186,11 +192,11 @@ export function formatClosing(result: CheckResult): string {
   if (!isVerified(result)) {
     return "Not checked. This result says nothing about whether the changes are safe.";
   }
-  if (!result.changedFiles.length) {
-    return "No changes to check.";
-  }
   if (!isCheckPassing(result)) {
     return "Policy violated. AgentShield has not blocked or undone anything; review these changes before you commit.";
+  }
+  if (!result.changedFiles.length) {
+    return "No changes to check.";
   }
   if (result.findings.length) {
     return `Within policy, with ${result.findings.length} finding(s) to review before you commit.`;
@@ -217,6 +223,13 @@ export function printCheckResult(result: CheckResult): void {
   console.log(`Measured from: ${result.baseCommit ?? "HEAD (uncommitted changes only)"}`);
   if (!isRiskAllowed(result.risk, result.allowedRiskLevel)) {
     console.log(pc.red("Policy: AI change risk exceeds allowedRiskLevel."));
+  }
+  if (!result.unmatchedApprovals) {
+    console.log("Approval: not checked. An agent can replace task records; pass --approved <code> to rule that out.");
+  } else if (result.unmatchedApprovals.length) {
+    console.log(pc.red(`Policy: no task record matches approval code ${result.unmatchedApprovals.join(", ")}.`));
+  } else {
+    console.log("Approval: task records match the given codes.");
   }
   if (result.editedTaskIds.length) {
     console.log(pc.red(`Policy: task record edited after creation: ${result.editedTaskIds.join(", ")}.`));

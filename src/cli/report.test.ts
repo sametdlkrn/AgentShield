@@ -9,6 +9,7 @@ vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
 
 let root: string;
 let outside: string;
+let code: string;
 
 function git(...args: string[]): void {
   execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], {
@@ -48,11 +49,12 @@ async function cli(...args: string[]): Promise<{ output: string; exitCode: numbe
 async function createTask(): Promise<string> {
   const { output } = await cli("task", "create", "--agent", "test", "--scope", "Add subtraction", "--files", "src/**",
     "--preserve", "add still sums two numbers", "--accept", "node verify.js");
+  code = /Approval code: (\S+)/.exec(output)![1];
   return /TASK-\d+/.exec(output)![0];
 }
 
 async function report(id: string): Promise<{ exitCode: number; report: any }> {
-  const { output, exitCode } = await cli("report", id, "--json", "--require-accepted");
+  const { output, exitCode } = await cli("report", id, "--json", "--require-accepted", ...(code ? ["--approved", code] : []));
   return { exitCode, report: JSON.parse(output) };
 }
 
@@ -60,6 +62,7 @@ const working = "exports.add = (a, b) => a + b;\nexports.sub = (a, b) => a - b;\
 const claims = ["--claim", "1: add still sums two numbers"];
 
 beforeEach(async () => {
+  code = "";
   root = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-report-"));
   outside = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-out-"));
   git("init", "-q");
@@ -126,7 +129,7 @@ describe("report command", () => {
     expect(result.exitCode).toBe(1);
   });
 
-  it("withdraws acceptance when a file changes after the command ran", async () => {
+  it("does not count a recorded result when a file changes after the command ran", async () => {
     const id = await createTask();
     await write("src/math.js", working);
     await cli("task", "complete", id, ...claims);
@@ -134,12 +137,13 @@ describe("report command", () => {
 
     const later = new Date(Date.now() + 60_000);
     await fs.utimes(path.join(root, "src/math.js"), later, later);
+    code = "";
     const result = await report(id);
     expect(result.report.verdict).toBe("insufficient_evidence");
     expect(result.report.missingEvidence.join("\n")).toContain("Run it again");
   });
 
-  it("withdraws acceptance when a file is deleted after the command ran", async () => {
+  it("does not count a recorded result when a file is deleted after the command ran", async () => {
     await write("src/lib/extra.js", "x\n");
     git("add", "-A");
     git("commit", "-qm", "extra");
@@ -149,7 +153,10 @@ describe("report command", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     await fs.rm(path.join(root, "src/lib/extra.js"));
 
-    expect((await report(id)).report.verdict).toBe("insufficient_evidence");
+    code = "";
+    const result = await report(id);
+    expect(result.report.verdict).toBe("insufficient_evidence");
+    expect(result.report.missingEvidence.join("\n")).toContain("Run it again");
   });
 
   it("rejects a task record edited after it was closed", async () => {
@@ -158,6 +165,7 @@ describe("report command", () => {
     await cli("task", "complete", id, ...claims);
     const record = await fs.readFile(path.join(root, "AGENT_TASKS.md"), "utf8");
     await write("AGENT_TASKS.md", record.replace("exit 1", "exit 0").replace("[refuted]", "[verified]"));
+    code = "";
 
     const result = await report(id);
     expect(result.report.verdict).toBe("rejected");
