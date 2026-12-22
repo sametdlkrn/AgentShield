@@ -1,5 +1,5 @@
 import path from "node:path";
-import simpleGit, { SimpleGit } from "simple-git";
+import { simpleGit, SimpleGit } from "simple-git";
 import { ChangedFile } from "../core/types";
 import { GitRunner, listHiddenUntracked, withHonestGit } from "./workingTree";
 

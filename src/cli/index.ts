@@ -5,7 +5,7 @@ import { stdin as input, stdout as output } from "node:process";
 import fs from "fs-extra";
 import { Command } from "commander";
 import pc from "picocolors";
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 import { loadConfig, writeDefaultConfig } from "../config/config";
 import { approvalCode } from "../core/approval";
 import { runAdvancedAnalyzer } from "../core/advancedAnalyzer";

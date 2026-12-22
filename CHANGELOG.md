@@ -14,6 +14,7 @@
 - Task records written by 0.1.0 are still read. They have no base commit, so only uncommitted changes are measured.
 - Task records carry a digest. `check --fail-on-risk` fails when a record was edited by hand after AgentShield wrote it.
 - Paths are now relative to the project folder when it sits below the git root, so protected path rules match there. Changes elsewhere in the repository appear as `../path`.
+- Updated `simple-git` to 4.x and `zod` to 4.x to fix known vulnerabilities. A repository found only through the `GIT_DIR` environment variable is now reported as not a git repository.
 - Added GitHub workflows that check every pull request against the approval codes in the `AGENTSHIELD_APPROVALS` repository variable. See `docs/github-checks.md`.
 - `report` no longer needs a task id when `--approved` is given.
 - `task create` fingerprints environment files and `protectedPaths` files that git ignores. `check` and `report` fail when one changed outside the task scope. In another clone, pass `--skip-ignored-files`.

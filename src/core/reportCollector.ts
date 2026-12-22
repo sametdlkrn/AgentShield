@@ -1,6 +1,6 @@
 import path from "node:path";
 import fs from "fs-extra";
-import simpleGit from "simple-git";
+import { simpleGit } from "simple-git";
 import { findApprovedTask, UNMATCHED_APPROVAL } from "./approval";
 import { evidenceStatus, runAcceptanceCommands } from "./claims";
 import { getGitChanges } from "../git/gitClient";
