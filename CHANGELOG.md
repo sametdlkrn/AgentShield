@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The README is a step-by-step guide with an example that anyone can repeat. The images that were not real screenshots are gone from it, and so is the description of `analyze --ai` as AI analysis: it uses fixed rules.
+
 ## 0.3.0
 
 - AgentShield is on npm: `npm install -g agentshield-contract`. The command is still `agentshield`. If you installed 0.2.0 or older, run `npm uninstall -g agentshield` first.

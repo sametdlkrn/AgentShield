@@ -346,4 +346,26 @@ Tasks define what each AI coding agent is allowed to touch.
   - CHANGELOG.md
   - src/utils/version.ts
 
+### TASK-20261222221040
+- Agent: agent
+- Status: completed
+- Scope: Turn the README into a guide
+- Summary: 
+- Base Commit: 33236f9dcf5c69f99fe89271ca93ee10fa56a1e1
+- Contract Digest: sha256:af57f4ddc6eaf6b76d56f6ae8860cf3aba067dc7e858a512f3bc62855d15e2d9
+- Ignored Files Digest: none
+- Behavior Tests:
+  - 1 [command 1]: 
+- Protected Behaviors:
+  - The project still builds
+- Acceptance Commands:
+  - npm run build
+- Claims:
+  - [verified] 1: The project builds
+- Evidence:
+  - 1: exit 0 at 2026-12-22T22:12:07.349Z on sha256:4f44629f2f04e5a0b22dac22275939baee1d220df2ef70fdff73a23fffe4a877: npm run build
+- Allowed Files:
+  - README.md
+  - CHANGELOG.md
+
 <!-- AGENTSHIELD_TASKS_END -->
