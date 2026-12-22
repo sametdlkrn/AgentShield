@@ -9,15 +9,17 @@ import simpleGit from "simple-git";
 import { loadConfig, writeDefaultConfig } from "../config/config";
 import { runAdvancedAnalyzer } from "../core/advancedAnalyzer";
 import { scanProject, writeContext } from "../core/projectScanner";
-import { checkChanges, isRiskAllowed } from "../core/risk";
+import { checkChanges, failOnRiskExitCode, isCheckPassing, isVerified } from "../core/risk";
 import { detectTaskOverlaps, ensureTasksFile, createTask, listTasks, completeTask } from "../core/tasks";
-import { getGitChanges } from "../git/gitClient";
+import { getGitChanges, revertToHead } from "../git/gitClient";
 import { normalizeRoot } from "../utils/paths";
 import {
   formatProblem,
   formatWhyItMatters,
   printCheckResult,
-  printNoGitRepo,
+  printNotChecked,
+  formatClosing,
+  impactHeading,
   printBanner,
   printAdvancedAnalysis,
   printProtectedWarnings,
@@ -69,11 +71,15 @@ async function scan(root: string): Promise<void> {
 }
 
 function serializeCheckResult(result: Awaited<ReturnType<typeof checkChanges>>): string {
+  const verified = isVerified(result);
   return JSON.stringify({
-    risk: result.risk,
+    verified,
+    passed: isCheckPassing(result),
+    risk: verified ? result.risk : null,
     allowedRiskLevel: result.allowedRiskLevel,
-    score: result.score,
+    score: verified ? result.score : null,
     isGitRepo: result.isGitRepo,
+    gitError: result.gitError,
     changedFiles: result.changedFiles,
     findings: result.findings,
     protectedWarnings: result.protectedWarnings,
@@ -88,8 +94,8 @@ async function explain(root: string): Promise<void> {
   printBanner();
   console.log("");
 
-  if (!result.isGitRepo) {
-    printNoGitRepo();
+  if (!isVerified(result)) {
+    printNotChecked(result);
     return;
   }
 
@@ -102,7 +108,7 @@ async function explain(root: string): Promise<void> {
   }
 
   console.log("");
-  console.log(pc.bold("Why this is dangerous:"));
+  console.log(pc.bold(impactHeading(result)));
   for (const line of formatWhyItMatters(result)) {
     console.log(`- ${line}`);
   }
@@ -120,15 +126,16 @@ async function explain(root: string): Promise<void> {
     console.log("- Run: agentshield revert-unrelated");
   }
   console.log("");
-  console.log("AgentShield prevented a potentially dangerous AI change.");
+  console.log(formatClosing(result));
 }
 
 async function revertUnrelated(root: string): Promise<void> {
   const result = await checkChanges(root, await loadConfig(root));
   heading("AgentShield Revert Unrelated");
 
-  if (!result.isGitRepo) {
-    printNoGitRepo();
+  if (!isVerified(result)) {
+    printNotChecked(result);
+    process.exitCode = 1;
     return;
   }
 
@@ -143,7 +150,7 @@ async function revertUnrelated(root: string): Promise<void> {
   }
 
   const rl = readline.createInterface({ input, output });
-  const answer = await rl.question("\nRevert tracked unrelated files? Type 'yes' to continue: ");
+  const answer = await rl.question("\nRestore these files to the last commit? Staged and unstaged edits in them are lost; new files are kept. Type 'yes' to continue: ");
   rl.close();
 
   if (answer.trim().toLowerCase() !== "yes") {
@@ -151,17 +158,22 @@ async function revertUnrelated(root: string): Promise<void> {
     return;
   }
 
-  const tracked = result.changedFiles
-    .filter((file) => result.unrelatedFiles.includes(file.path) && file.status !== "?")
-    .map((file) => file.path);
+  const { reverted, skipped } = await revertToHead(
+    root,
+    result.changedFiles.filter((file) => result.unrelatedFiles.includes(file.path))
+  );
 
-  if (!tracked.length) {
-    console.log("No tracked unrelated files to revert.");
-    return;
+  console.log(`Reverted ${reverted.length} file(s).`);
+  for (const file of reverted) {
+    console.log(`- ${file}`);
   }
 
-  await simpleGit(root).raw(["checkout", "--", ...tracked]);
-  console.log(`Reverted ${tracked.length} tracked file(s).`);
+  if (skipped.length) {
+    console.log(`Not reverted, still outside task scope: ${skipped.length} file(s).`);
+    for (const file of skipped) {
+      console.log(`- ${file.path} (${file.reason})`);
+    }
+  }
 }
 
 async function analyze(root: string, useAi: boolean): Promise<void> {
@@ -174,8 +186,8 @@ async function analyze(root: string, useAi: boolean): Promise<void> {
   }
 
   const gitChanges = await getGitChanges(root);
-  if (!gitChanges.isGitRepo) {
-    printCheckResult(result);
+  if (!isVerified(result) || !gitChanges.isGitRepo || gitChanges.gitError) {
+    printCheckResult({ ...result, isGitRepo: gitChanges.isGitRepo, gitError: result.gitError ?? gitChanges.gitError });
     return;
   }
 
@@ -219,7 +231,7 @@ program
   .command("check")
   .description("Analyze git diff risk")
   .option("--json", "Print machine-readable JSON")
-  .option("--fail-on-risk", "Exit with code 2 when risk exceeds allowedRiskLevel")
+  .option("--fail-on-risk", "Exit with code 2 on a policy violation (risk above allowedRiskLevel or files outside task scope), 1 when changes could not be checked")
   .action((options) => run(async () => {
     const root = normalizeRoot(program.opts().cwd);
     const result = await checkChanges(root, await loadConfig(root));
@@ -228,8 +240,8 @@ program
     } else {
       printCheckResult(result);
     }
-    if (options.failOnRisk && !isRiskAllowed(result.risk, result.allowedRiskLevel)) {
-      process.exitCode = 2;
+    if (options.failOnRisk) {
+      process.exitCode = failOnRiskExitCode(result);
     }
   }));
 
@@ -326,4 +338,4 @@ program
     printProtectedWarnings(await checkChanges(root, await loadConfig(root)));
   }));
 
-program.parseAsync(process.argv);
+export const finished = program.parseAsync(process.argv);

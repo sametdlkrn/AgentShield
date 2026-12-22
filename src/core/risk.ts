@@ -1,19 +1,40 @@
 import { AgentShieldConfig, ChangedFile, CheckResult, RiskFinding, RiskLevel } from "./types";
 import { matchesAnyPath } from "./pathMatcher";
-import { detectUnrelatedFiles, listTasks } from "./tasks";
+import { detectUnrelatedFiles, listTasks, TASKS_FILE } from "./tasks";
 import { getGitChanges } from "../git/gitClient";
 
 const riskOrder: RiskLevel[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
+const mediumThreshold = 30;
+
+// Written by AgentShield's own commands, so a change here is not scope drift.
+const ownFiles = [TASKS_FILE, "AGENT_CONTEXT.md"];
 
 function levelFromScore(score: number): RiskLevel {
   if (score >= 85) return "CRITICAL";
   if (score >= 60) return "HIGH";
-  if (score >= 30) return "MEDIUM";
+  if (score >= mediumThreshold) return "MEDIUM";
   return "LOW";
 }
 
 export function isRiskAllowed(actual: RiskLevel, allowed: RiskLevel): boolean {
   return riskOrder.indexOf(actual) <= riskOrder.indexOf(allowed);
+}
+
+/** False when git was unavailable: an empty result then means "unknown", not "safe". */
+export function isVerified(result: CheckResult): boolean {
+  return result.isGitRepo && !result.gitError;
+}
+
+export function isCheckPassing(result: CheckResult): boolean {
+  return isVerified(result)
+    && isRiskAllowed(result.risk, result.allowedRiskLevel)
+    && result.unrelatedFiles.length === 0;
+}
+
+/** Exit code for `check --fail-on-risk`: 1 = could not check, 2 = policy violated. */
+export function failOnRiskExitCode(result: CheckResult): number {
+  if (!isVerified(result)) return 1;
+  return isCheckPassing(result) ? 0 : 2;
 }
 
 function isSensitivePath(file: string): boolean {
@@ -140,6 +161,10 @@ export function scoreChangedFiles(
     score += 20;
   }
 
+  if (unrelatedFiles.length) {
+    score = Math.max(score, mediumThreshold);
+  }
+
   return { score: Math.min(score, 100), findings, protectedWarnings };
 }
 
@@ -152,10 +177,14 @@ export async function checkChanges(root: string, config: AgentShieldConfig): Pro
   const tasks = await listTasks(root);
   const changedFiles = filterIgnoredChangedFiles(gitChanges.changedFiles, config);
   const unrelatedFiles = detectUnrelatedFiles(
-    changedFiles.map((file) => file.path),
+    changedFiles.map((file) => file.path).filter((file) => !ownFiles.includes(file)),
     tasks
   );
   const scored = scoreChangedFiles(changedFiles, config, unrelatedFiles);
+
+  if (tasks.some((task) => task.status === "active") && changedFiles.some((file) => file.path === TASKS_FILE)) {
+    addFinding(scored.findings, "LOW", "Task scope file changed", TASKS_FILE);
+  }
 
   return {
     risk: levelFromScore(scored.score),
@@ -165,6 +194,7 @@ export async function checkChanges(root: string, config: AgentShieldConfig): Pro
     findings: scored.findings,
     protectedWarnings: scored.protectedWarnings,
     unrelatedFiles,
-    isGitRepo: gitChanges.isGitRepo
+    isGitRepo: gitChanges.isGitRepo,
+    gitError: gitChanges.gitError
   };
 }

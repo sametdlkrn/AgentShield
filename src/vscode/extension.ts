@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { loadConfig } from "../config/config";
-import { checkChanges } from "../core/risk";
+import { checkChanges, isVerified } from "../core/risk";
 import { scanProject, writeContext } from "../core/projectScanner";
 import { detectTaskOverlaps, listTasks } from "../core/tasks";
 import { CheckResult, AgentTask, TaskOverlap } from "../core/types";
@@ -64,7 +64,9 @@ class AgentShieldViewProvider implements vscode.WebviewViewProvider {
 
   private render(message?: string): string {
     const result = this.result;
-    const risk = result?.risk ?? "LOW";
+    const verified = result !== undefined && isVerified(result);
+    const risk = verified ? result.risk : "NOT CHECKED";
+    const notCheckedReason = result && !verified ? explainCheck(result)[0] : "";
     const changedFiles = result?.changedFiles ?? [];
     const protectedWarnings = result?.protectedWarnings ?? [];
     const activeTasks = this.tasks.filter((task) => task.status === "active");
@@ -92,7 +94,8 @@ class AgentShieldViewProvider implements vscode.WebviewViewProvider {
 <body>
   <h1>AgentShield</h1>
   ${message ? `<p class="warning">${escapeHtml(message)}</p>` : ""}
-    <div>Current risk: <span class="risk ${risk}">${risk}${result ? ` (${result.score}/100)` : ""}</span></div>
+    <div>Current risk: <span class="risk ${risk}">${risk}${verified ? ` (${result.score}/100)` : ""}</span></div>
+    ${notCheckedReason ? `<p class="warning">${escapeHtml(notCheckedReason)}</p>` : ""}
     ${result ? `<div class="muted">Allowed: ${escapeHtml(result.allowedRiskLevel)}</div>` : ""}
 
   <h2>Actions</h2>
@@ -102,10 +105,10 @@ class AgentShieldViewProvider implements vscode.WebviewViewProvider {
   <button data-command="explain">Explain Risk</button>
 
   <h2>Changed Files</h2>
-  ${changedFiles.length ? `<ul>${changedFiles.map((file) => `<li>${escapeHtml(file.path)} <span class="muted">[${escapeHtml(file.status)}]</span></li>`).join("")}</ul>` : `<p class="empty">No changed files detected.</p>`}
+  ${changedFiles.length ? `<ul>${changedFiles.map((file) => `<li>${escapeHtml(file.path)} <span class="muted">[${escapeHtml(file.status)}]</span></li>`).join("")}</ul>` : `<p class="empty">${verified ? "No changed files detected." : "Not checked."}</p>`}
 
   <h2>Protected Warnings</h2>
-  ${protectedWarnings.length ? `<ul>${protectedWarnings.map((warning) => `<li class="warning">${escapeHtml(warning.file ?? "")}: ${escapeHtml(warning.message)}</li>`).join("")}</ul>` : `<p class="empty">No protected files changed.</p>`}
+  ${protectedWarnings.length ? `<ul>${protectedWarnings.map((warning) => `<li class="warning">${escapeHtml(warning.file ?? "")}: ${escapeHtml(warning.message)}</li>`).join("")}</ul>` : `<p class="empty">${verified ? "No protected files changed." : "Not checked."}</p>`}
 
   <h2>Active Tasks</h2>
   ${activeTasks.length ? `<ul>${activeTasks.map((task) => `<li><strong>${escapeHtml(task.id)}</strong><br><span class="muted">${escapeHtml(task.scope)}</span></li>`).join("")}</ul>` : `<p class="empty">No active tasks.</p>`}
@@ -129,7 +132,9 @@ class AgentShieldViewProvider implements vscode.WebviewViewProvider {
     }
 
     this.outputChannel.clear();
-    this.outputChannel.appendLine(`AgentShield Risk: ${this.result.risk} (${this.result.score}/100)`);
+    this.outputChannel.appendLine(isVerified(this.result)
+      ? `AgentShield Risk: ${this.result.risk} (${this.result.score}/100)`
+      : "AgentShield Risk: NOT CHECKED");
     this.outputChannel.appendLine("");
     for (const line of explainCheck(this.result)) {
       this.outputChannel.appendLine(`- ${line}`);

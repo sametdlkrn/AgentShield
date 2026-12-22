@@ -30,6 +30,8 @@ export interface CheckResult {
   protectedWarnings: RiskFinding[];
   unrelatedFiles: string[];
   isGitRepo: boolean;
+  /** Set when git itself failed. The change could not be inspected. */
+  gitError?: string;
 }
 
 export interface AgentTask {
