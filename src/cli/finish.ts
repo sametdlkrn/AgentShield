@@ -1,10 +1,9 @@
-import path from "node:path";
-import fs from "fs-extra";
 import pc from "picocolors";
 import { loadConfig } from "../config/config";
-import { approvalCode } from "../core/approval";
+import { approvalCode, EXAMPLE_CODE } from "../core/approval";
 import { completionExitCode, evaluateClaims, evidenceStatus, requireReason } from "../core/claims";
 import { contentReader } from "../core/content";
+import { lacksPackages } from "../core/packages";
 import { TASKS_FILE } from "../core/ownFiles";
 import { matchesAnyPath } from "../core/pathMatcher";
 import { checkChanges, isCheckPassing, isVerified } from "../core/risk";
@@ -83,18 +82,6 @@ export async function finishTask(root: string, options: FinishOptions): Promise<
   return deliver(root, config, { task, target, branch, options });
 }
 
-async function lacksPackages(root: string): Promise<boolean> {
-  const manifest = await fs.readJson(path.join(root, "package.json")).catch(() => undefined);
-  if (!Object.keys({ ...manifest?.dependencies, ...manifest?.devDependencies }).length) {
-    return false;
-  }
-  // A workspace keeps its packages in a folder further up, and Yarn can keep them in one file.
-  for (let folder = root; ; folder = path.dirname(folder)) {
-    if (await fs.pathExists(path.join(folder, "node_modules")) || await fs.pathExists(path.join(folder, ".pnp.cjs"))) return false;
-    if (folder === path.dirname(folder)) return true;
-  }
-}
-
 async function findTask(root: string, target: Target, wanted?: string): Promise<AgentTask> {
   const merged = await userGit(root)(["show", `${target.ref}:./${TASKS_FILE}`]).then(parseTasks, () => []);
   const mergedIds = new Set(merged.map((task) => task.id));
@@ -151,7 +138,7 @@ function printBlockers(result: CheckResult): void {
   if (result.unrelatedFiles.length) {
     console.log("Outside the task:");
     result.unrelatedFiles.forEach((file) => console.log(`- ${file}`));
-    console.log(`Undo or move them. If you want to allow them, widen the task with: ${commandName()} task create --replaces <approval code>`);
+    console.log(`Undo or move them. If you want to allow them, widen the task with: ${commandName()} task create --replaces ${EXAMPLE_CODE}, with your own code in place of the example code`);
     return;
   }
   console.log(`Risk ${result.risk} is above the allowed ${result.allowedRiskLevel}:`);
@@ -176,7 +163,11 @@ async function deliver(root: string, config: AgentShieldConfig, { task, target, 
   const unchecked = open.filter((file) => matchesAnyPath(file, config.ignorePaths));
   const files = open.filter((file) => !unchecked.includes(file));
   const remote = options.push === false ? undefined : target.remote;
-  const staysHere = `The work stays on this computer. For the decision report, run: ${commandName()} report --require-accepted --approved <approval code>`;
+  const staysHere = [
+    "The work stays on this computer. For the decision report, run this with your own code in place of the example code:",
+    `  ${commandName()} report --require-accepted --approved ${EXAMPLE_CODE}`,
+    `Your code is the one that ${commandName()} start showed you. Add only the code, without the words "Approval code:".`
+  ].join("\n");
 
   console.log("");
   if (files.length) {

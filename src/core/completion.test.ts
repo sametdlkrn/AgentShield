@@ -2,8 +2,11 @@ import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import fs from "fs-extra";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTask, isContractEdited, listTasks, verifyAndCompleteTask, TASKS_FILE } from "./tasks";
+
+// These tests start many processes, which can be very slow on Windows. The limit only ends a test that hangs.
+vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
 
 const input = { agentName: "codex", scope: "UI", summary: "", allowedFiles: ["src/ui/**"] };
 let root: string;

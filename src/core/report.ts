@@ -287,7 +287,8 @@ function answer(input: ReportInput, checks: ReportCheck[], verdict: Verdict): Re
     claims: { proven: claims("passed"), disproven: claims("failed"), unproven: claims("missing") },
     commandRuns: input.commandRuns ?? [],
     decisions: [
-      ...open.sort((a, b) => Number(b.status === "failed") - Number(a.status === "failed")).map(decisionFor),
+      // One cause can leave several checks open. The user decides on it once.
+      ...new Set(open.sort((a, b) => Number(b.status === "failed") - Number(a.status === "failed")).map(decisionFor)),
       ...(input.extraDecisions ?? []),
       ...(verdict === "accepted" ? ["Every condition is met. Review the change and decide whether to merge it."] : [])
     ]

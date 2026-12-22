@@ -22,6 +22,7 @@ import { planUndo } from "../core/undoPlan";
 import { renderUndoPlan, undoExitCode } from "../core/undoReport";
 import { getGitChanges, revertToHead } from "../git/gitClient";
 import { normalizeRoot } from "../utils/paths";
+import { VERSION } from "../utils/version";
 import { contractOptions, collect, readContract } from "./contractOptions";
 import { finishTask } from "./finish";
 import { printApprovalLine, printCreatedTask, startTask } from "./start";
@@ -233,7 +234,7 @@ const program = new Command();
 program
   .name("agentshield")
   .description("Protect projects from unsafe AI coding agent changes.")
-  .version("0.1.0")
+  .version(VERSION)
   .option("-C, --cwd <path>", "Project root", process.cwd());
 
 program

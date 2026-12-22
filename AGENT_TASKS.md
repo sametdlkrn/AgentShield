@@ -235,4 +235,57 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/git/branchWork.ts
   - src/git/workingTree.ts
 
+### TASK-20261222204005
+- Agent: agent
+- Status: completed
+- Scope: Prepare version 0.2.0
+- Summary: 
+- Base Commit: 3f078a927a52c4e4fddee6304891b0163ce48e64
+- Contract Digest: sha256:dbafb08c50fd1fb3bfc9d121f8676841f678d5f91a746cd56d443260b4b7a440
+- Ignored Files Digest: none
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands work as before
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 1: The build passes
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-22T20:40:51.363Z on sha256:5400dfcd73634eb7e5b3deff019abaa9165033d5225af28607420383e418c792: npm run build
+  - 2: exit 0 at 2026-12-22T20:52:34.878Z on sha256:5400dfcd73634eb7e5b3deff019abaa9165033d5225af28607420383e418c792: npm test
+- Allowed Files:
+  - .npmignore
+  - AGENT_CONTEXT.md
+  - CHANGELOG.md
+  - CONTRIBUTING.md
+  - README.md
+  - package.json
+  - src/cli/approval.test.ts
+  - src/cli/combine.test.ts
+  - src/cli/evidence.test.ts
+  - src/cli/finish.test.ts
+  - src/cli/finish.ts
+  - src/cli/ignoredFiles.test.ts
+  - src/cli/index.test.ts
+  - src/cli/index.ts
+  - src/cli/output.ts
+  - src/cli/regression.test.ts
+  - src/cli/release.test.ts
+  - src/cli/report.test.ts
+  - src/cli/undo.test.ts
+  - src/cli/undoBranches.test.ts
+  - src/core/approval.ts
+  - src/core/claims.test.ts
+  - src/core/completion.test.ts
+  - src/core/contract.test.ts
+  - src/core/packages.ts
+  - src/core/regression.test.ts
+  - src/core/report.ts
+  - src/core/reportCollector.ts
+  - src/git/hiddenChanges.test.ts
+  - src/utils/version.ts
+
 <!-- AGENTSHIELD_TASKS_END -->

@@ -9,8 +9,8 @@ vi.mock("node:readline/promises", () => ({
   default: { createInterface: () => ({ question: async () => "yes", close: () => undefined }) }
 }));
 
-// These tests start many git processes, which is slow on Windows.
-vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+// These tests start many processes, which can be very slow on Windows. The limit only ends a test that hangs.
+vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
 
 let root: string;
 

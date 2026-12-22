@@ -1,0 +1,27 @@
+# What npm pack leaves out. Without this file npm uses .gitignore. The VS Code package has its own list, .vscodeignore.
+.github/
+.vscode-test/
+.gitattributes
+.vscodeignore
+src/
+scripts/
+docs/
+coverage/
+build/
+dist/**/*.map
+dist/**/*.d.ts
+AGENT_CONTEXT.md
+AGENT_TASKS.md
+!templates/*.md
+agentshield.config.json
+!templates/agentshield.config.json
+CONTRIBUTING.md
+tsconfig.json
+vitest.config.ts
+*.vsix
+*.tgz
+*.patch
+.env
+.env.*
+firebase.json
+serviceAccount*.json
