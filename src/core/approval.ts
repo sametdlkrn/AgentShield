@@ -13,13 +13,16 @@ function format(code: string): string {
  * Short digest of the contract and the rules it is checked under. It is not a secret: it protects the task
  * only because the user keeps a copy where the agent cannot change it, and passes that copy to the check.
  * Status, claims and evidence are left out, because the agent's own work changes them.
+ * So are the agent's stated reasons.
  */
 export function approvalCode(task: AgentTask, config: AgentShieldConfig): string {
   const approved = [
     task.id, task.agentName, task.scope, task.summary, task.baseCommit,
     task.protectedBehaviors, task.acceptanceCommands, task.allowedFiles,
     config.protectedPaths, config.ignorePaths, config.allowedRiskLevel,
-    ...(task.ignoredFilesDigest ? [task.ignoredFilesDigest] : [])
+    ...(task.ignoredFilesDigest ? [task.ignoredFilesDigest] : []),
+    ...(task.allowedDependencies ? [{ allowedDependencies: task.allowedDependencies.map((item) => [item.name, item.reason]) }] : []),
+    ...(task.behaviorTests ? [{ behaviorTests: task.behaviorTests.map((item) => [item.behavior, item.files, item.command ?? null]) }] : [])
   ];
   const digest = createHash("sha256").update(JSON.stringify(approved)).digest();
   // 256 divides evenly by 32, so each character carries five unbiased bits: 80 bits in total.

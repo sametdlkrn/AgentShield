@@ -1,16 +1,15 @@
 import { AgentShieldConfig, AgentTask, ChangedFile, CheckResult, RiskFinding, RiskLevel } from "./types";
 import { findApprovedTask, normalizeApprovalCode, UNMATCHED_APPROVAL } from "./approval";
+import { allowedReason, findAddedDependencies } from "./dependencies";
 import { isEnvironmentFile, withIgnoredFiles } from "./ignoredFiles";
+import { ownFiles, TASKS_FILE } from "./ownFiles";
 import { matchesAnyPath } from "./pathMatcher";
-import { detectUnrelatedFiles, isContractEdited, listTasks, TASKS_FILE } from "./tasks";
+import { detectUnrelatedFiles, isContractEdited, listTasks } from "./tasks";
 import { getGitChanges } from "../git/gitClient";
 
 const riskOrder: RiskLevel[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 const mediumThreshold = 30;
 const highThreshold = 60;
-
-// Written by AgentShield's own commands, so a change here is not scope drift.
-export const ownFiles = [TASKS_FILE, "AGENT_CONTEXT.md"];
 
 export function levelFromScore(score: number): RiskLevel {
   if (score >= 85) return "CRITICAL";
@@ -33,7 +32,8 @@ export function isCheckPassing(result: CheckResult): boolean {
     && isRiskAllowed(result.risk, result.allowedRiskLevel)
     && result.unrelatedFiles.length === 0
     && result.editedTaskIds.length === 0
-    && !result.unmatchedApprovals?.length;
+    && !result.unmatchedApprovals?.length
+    && !result.unapprovedDependencies?.length;
 }
 
 /** Exit code for `check --fail-on-risk`: 1 = could not check, 2 = policy violated. */
@@ -219,6 +219,13 @@ export async function checkChanges(
     addFinding(scored.findings, "LOW", "Task scope file changed", TASKS_FILE);
   }
 
+  const unapproved = active.length && gitChanges.isGitRepo && !gitChanges.gitError
+    ? (await findAddedDependencies(root, gitChanges.baseCommit, changedFiles)).filter((item) => active.every((task) => !allowedReason(task, item)))
+    : [];
+  for (const item of unapproved) {
+    addFinding(scored.findings, "HIGH", "Dependency not allowed by the task", item.manifest, item.detail);
+  }
+
   for (const code of unmatchedApprovals) {
     addFinding(scored.findings, "HIGH", "Approved task not found", TASKS_FILE, `${code}: ${UNMATCHED_APPROVAL}`);
   }
@@ -230,7 +237,9 @@ export async function checkChanges(
   for (const id of editedTaskIds) {
     addFinding(scored.findings, "HIGH", "Task record edited after creation", TASKS_FILE, id);
   }
-  const score = editedTaskIds.length || unmatchedApprovals.length ? Math.max(scored.score, highThreshold) : scored.score;
+  const score = editedTaskIds.length || unmatchedApprovals.length || unapproved.length
+    ? Math.max(scored.score, highThreshold)
+    : scored.score;
 
   return {
     risk: levelFromScore(score),
@@ -248,7 +257,10 @@ export async function checkChanges(
     editedTaskIds,
     ...(codes.length ? { unmatchedApprovals } : {}),
     ...(active.length
-      ? { ignoredFilesChecked: !options.skipIgnoredFiles && active.every((task) => Boolean(task.ignoredFilesDigest)) }
+      ? {
+        ignoredFilesChecked: !options.skipIgnoredFiles && active.every((task) => Boolean(task.ignoredFilesDigest)),
+        unapprovedDependencies: [...new Set(unapproved.map((item) => item.name))]
+      }
       : {})
   };
 }

@@ -46,6 +46,8 @@ export interface CheckResult {
   unmatchedApprovals?: string[];
   /** False when a task has no snapshot of ignored files, or the check was told to skip them. Undefined without tasks. */
   ignoredFilesChecked?: boolean;
+  /** Added dependencies that no active task allows. Undefined without tasks. */
+  unapprovedDependencies?: string[];
 }
 
 export type ClaimStatus = "verified" | "refuted" | "unproven";
@@ -62,6 +64,29 @@ export interface CommandEvidence {
   /** Null when the command was killed or could not be started. */
   exitCode: number | null;
   ranAt: string;
+  /** Digest of the project files the command ran on. Absent in older records, and when the files changed during the run. */
+  contentDigest?: string;
+}
+
+export interface AllowedDependency {
+  name: string;
+  reason: string;
+}
+
+/** Shows how a protected behavior is tested. Set by the user. */
+export interface BehaviorTest {
+  behavior: string;
+  /** Test files or globs. Empty when only a command is linked. */
+  files: string[];
+  /** Acceptance command that runs those tests. */
+  command?: string;
+}
+
+/** Why the agent says it went beyond the contract. A statement, never evidence. */
+export interface StatedReason {
+  /** Changed file or added dependency. */
+  subject: string;
+  text: string;
 }
 
 export interface AgentTask {
@@ -81,9 +106,14 @@ export interface AgentTask {
   contractDigest: string | null;
   /** Digest of the snapshot of protected files that git ignores, or "none". Absent in older records. */
   ignoredFilesDigest?: string;
+  /** Dependencies the user allows the agent to add. Absent when there are none. */
+  allowedDependencies?: AllowedDependency[];
+  /** Tests linked to protected behaviors. Absent when there are none. */
+  behaviorTests?: BehaviorTest[];
   /** Completion claims and command results. Absent until `task complete` has run. */
   claims?: TaskClaim[];
   evidence?: CommandEvidence[];
+  reasons?: StatedReason[];
 }
 
 export interface TaskOverlap {

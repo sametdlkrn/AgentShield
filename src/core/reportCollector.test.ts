@@ -41,9 +41,27 @@ describe("report evidence", () => {
     expect(commandEvidence({ ...task(0), acceptanceCommands: [] }, "npm test").status).toBe("missing");
   });
 
-  it("treats a run older than the last file change as missing", () => {
-    expect(commandEvidence(task(0), "npm test", Date.parse(ranAt) - 1).status).toBe("passed");
-    expect(commandEvidence(task(0), "npm test", Date.parse(ranAt) + 1).status).toBe("missing");
+  it("counts only a run on exactly the delivered code", () => {
+    const run = task(0);
+    expect(commandEvidence(run, "npm test", { contentDigest: "sha256:a" }).status).toBe("missing");
+    run.evidence![0].contentDigest = "sha256:a";
+    expect(commandEvidence(run, "npm test", { contentDigest: "sha256:a" }).status).toBe("passed");
+    expect(commandEvidence(run, "npm test", { contentDigest: "sha256:b" }).status).toBe("missing");
+    expect(commandEvidence(run, "npm test", { contentDigest: undefined }).status).toBe("missing");
+  });
+
+  it("treats a run older than the last change to an ignored protected file as missing", () => {
+    const run = task(0);
+    run.evidence![0].contentDigest = "sha256:a";
+    const delivered = (ignoredChangedAt: number) => ({ contentDigest: "sha256:a", ignoredChangedAt });
+    expect(commandEvidence(run, "npm test", delivered(Date.parse(ranAt) - 1)).status).toBe("passed");
+    expect(commandEvidence(run, "npm test", delivered(Date.parse(ranAt) + 1)).status).toBe("missing");
+  });
+
+  it("uses the command the user linked to a behavior, without a claim", () => {
+    const linked = { ...task(0), claims: [], behaviorTests: [{ behavior: "Timeout stays 30s", files: [], command: "npm test" }] };
+    expect(behaviorEvidence(linked, "Timeout stays 30s").status).toBe("passed");
+    expect(behaviorEvidence({ ...linked, evidence: task(1).evidence }, "Timeout stays 30s").status).toBe("failed");
   });
 
   it("leaves a behavior without a matching claim as missing", () => {

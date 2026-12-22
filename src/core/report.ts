@@ -1,4 +1,4 @@
-import { AgentTask, ChangedFile } from "./types";
+import { AgentTask, ChangedFile, StatedReason } from "./types";
 import { matchesAnyPath, matchesPath } from "./pathMatcher";
 
 export const REPORT_SCHEMA_VERSION = 1;
@@ -8,7 +8,7 @@ export type Verdict = "accepted" | "rejected" | "insufficient_evidence";
 /** "missing" means nobody has shown the check to hold or to fail. It is never treated as a pass. */
 export type CheckStatus = "passed" | "failed" | "missing";
 
-export type ReportSection = "scope" | "change" | "behaviors" | "claims" | "acceptance";
+export type ReportSection = "scope" | "dependencies" | "change" | "behaviors" | "claims" | "acceptance";
 
 export interface ReportCheck {
   id: string;
@@ -16,11 +16,14 @@ export interface ReportCheck {
   title: string;
   status: CheckStatus;
   detail: string;
+  /** What the user has to decide when the check did not pass. */
+  decision?: string;
 }
 
 export interface ReportEvidence {
   status: CheckStatus;
   detail: string;
+  decision?: string;
 }
 
 export interface ReportItem {
@@ -36,6 +39,8 @@ export interface MeasuredChange {
   uncheckedFiles: string[];
   /** False when protected files that git ignores, such as .env, were not compared. */
   ignoredFilesChecked: boolean;
+  /** Digest of the checked files as they are now. Absent when it could not be computed. */
+  contentDigest?: string;
 }
 
 /**
@@ -50,9 +55,40 @@ export interface ReportInput {
   changeMissingReason?: string;
   record: ReportEvidence;
   policy?: ReportEvidence;
+  /** Added dependencies. Empty means none were added; undefined means nobody compared them. */
+  dependencies?: ReportItem[];
   behaviors?: ReportItem[];
   claims?: ReportItem[];
   acceptance?: ReportItem[];
+  commandRuns?: CommandRun[];
+  /** Results of checks made elsewhere. They count toward the verdict like any other. */
+  extraChecks?: ReportCheck[];
+  /** Points for the user to judge that do not affect the verdict. */
+  extraDecisions?: string[];
+}
+
+export interface CommandRun {
+  command: string;
+  exitCode: number | null;
+  ranAt: string | null;
+  /** True only when the files on disk now are the files the command ran on. */
+  onDeliveredCode: boolean;
+}
+
+export interface ScopeException {
+  path: string;
+  problem: "outside_scope" | "protected";
+  /** The agent's own explanation. Null when it gave none. Nothing here has been verified. */
+  agentReason: string | null;
+}
+
+/** The questions a user asks when an agent says it is done. */
+export interface ReportAnswers {
+  conditions: { met: string[]; failed: string[]; missing: string[] };
+  scopeExceptions: ScopeException[];
+  claims: { proven: string[]; disproven: string[]; unproven: string[] };
+  commandRuns: CommandRun[];
+  decisions: string[];
 }
 
 export interface DecisionReport {
@@ -64,6 +100,7 @@ export interface DecisionReport {
   task: AgentTask;
   change: MeasuredChange | null;
   checks: ReportCheck[];
+  answers: ReportAnswers;
 }
 
 /** A failure always wins; after that, any gap blocks acceptance. */
@@ -86,6 +123,25 @@ function isExplicitlyAllowed(file: string, allowedFiles: string[], protectedPath
   return allowedFiles.some((pattern) => pattern === file || matchedProtected.includes(pattern));
 }
 
+/** Finds the agent's explanation for a file or dependency. Windows-style paths are accepted. */
+export function statedReason(reasons: StatedReason[] | undefined, subject: string): string | null {
+  return reasons?.find((reason) => reason.subject === subject || reason.subject.replace(/\\/g, "/").replace(/^\.\//, "") === subject)?.text ?? null;
+}
+
+function scopeExceptions(input: ReportInput): ScopeException[] {
+  const { allowedFiles, reasons } = input.task;
+  return (input.change?.files ?? []).flatMap(({ path }): ScopeException[] => {
+    const problem = allowedFiles.length && !matchesAnyPath(path, allowedFiles)
+      ? "outside_scope"
+      : matchesAnyPath(path, input.protectedPaths) && !isExplicitlyAllowed(path, allowedFiles, input.protectedPaths)
+        ? "protected"
+        : undefined;
+    return problem ? [{ path, problem, agentReason: statedReason(reasons, path) }] : [];
+  });
+}
+
+const REPLACE_TASK = "create a new task with --replaces <approval code>";
+
 function scopeChecks(input: ReportInput): ReportCheck[] {
   const { allowedFiles } = input.task;
   const bounded = allowedFiles.length > 0 && !allowedFiles.some(isUnbounded);
@@ -103,7 +159,8 @@ function scopeChecks(input: ReportInput): ReportCheck[] {
       ? `Allowed: ${allowedFiles.join(", ")}`
       : allowedFiles.length
         ? `"${allowedFiles.find(isUnbounded)}" allows every file, so it sets no limit.`
-        : "The task record lists no allowed files."
+        : "The task record lists no allowed files.",
+    decision: `Decide which files the agent may change, then ${REPLACE_TASK} and list them in --files.`
   }];
 
   if (!input.change) {
@@ -118,7 +175,8 @@ function scopeChecks(input: ReportInput): ReportCheck[] {
       section: "scope",
       title: "Every changed file is inside the task scope",
       status: outside.length ? "failed" : "passed",
-      detail: outside.length ? `Outside scope: ${outside.join(", ")}` : `${files.length} changed file(s) checked.`
+      detail: outside.length ? `Outside scope: ${outside.join(", ")}` : `${files.length} changed file(s) checked.`,
+      decision: `Keep or undo the changes outside the scope: ${outside.join(", ")}. To keep them, ${REPLACE_TASK} and add these files to --files.`
     });
   }
 
@@ -131,7 +189,8 @@ function scopeChecks(input: ReportInput): ReportCheck[] {
     status: unapproved.length ? "failed" : "passed",
     detail: unapproved.length
       ? `Changed without explicit permission: ${unapproved.join(", ")}`
-      : `${input.protectedPaths.length} protected path(s) checked.`
+      : `${input.protectedPaths.length} protected path(s) checked.`,
+    decision: `Keep or undo the changes to protected files: ${unapproved.join(", ")}. To keep them, ${REPLACE_TASK} and name each file in --files.`
   });
   checks.push({
     id: "scope.policy",
@@ -140,6 +199,24 @@ function scopeChecks(input: ReportInput): ReportCheck[] {
     ...(input.policy ?? { status: "missing", detail: "The risk check did not run." })
   });
   return checks;
+}
+
+function dependencyChecks(input: ReportInput): ReportCheck[] {
+  if (!input.change) {
+    return [];
+  }
+  const section = "dependencies" as const;
+  if (!input.dependencies?.length) {
+    return [{
+      id: "dependencies.none",
+      section,
+      title: "No dependency was added without your permission",
+      ...(input.dependencies
+        ? { status: "passed", detail: "No added dependency found." }
+        : { status: "missing", detail: "Dependencies were not compared." })
+    }];
+  }
+  return itemChecks(section, input.dependencies, "", "");
 }
 
 function changeChecks(input: ReportInput): ReportCheck[] {
@@ -167,7 +244,7 @@ function changeChecks(input: ReportInput): ReportCheck[] {
 }
 
 function itemChecks(
-  section: "behaviors" | "claims" | "acceptance",
+  section: "dependencies" | "behaviors" | "claims" | "acceptance",
   items: ReportItem[] | undefined,
   emptyTitle: string,
   emptyDetail: string
@@ -180,21 +257,56 @@ function itemChecks(
     section,
     title: item.text,
     status: item.evidence.status,
-    detail: item.evidence.detail
+    detail: item.evidence.detail,
+    ...(item.evidence.decision ? { decision: item.evidence.decision } : {})
   }));
+}
+
+function decisionFor(check: ReportCheck): string {
+  if (check.decision) return check.decision;
+  if (check.status === "failed") {
+    return check.section === "claims"
+      ? `The agent's claim "${check.title}" is wrong. Send the work back.`
+      : `Send the work back, or undo it: ${check.title}. ${check.detail}`;
+  }
+  return check.section === "claims" || check.section === "behaviors"
+    ? `Check this yourself, or ask the agent for evidence: ${check.title}`
+    : `Get the missing evidence: ${check.title}. ${check.detail}`;
+}
+
+function answer(input: ReportInput, checks: ReportCheck[], verdict: Verdict): ReportAnswers {
+  const titles = (status: CheckStatus, only?: ReportSection) =>
+    checks.filter((check) => check.status === status && (!only || check.section === only)).map((check) => check.title);
+  const claims = (status: CheckStatus) => (input.claims?.length ? titles(status, "claims") : []);
+  // Without a decision of its own, the policy check only repeats what the scope check says.
+  const outOfScope = checks.some((check) => check.id === "scope.respected" && check.status === "failed");
+  const open = checks.filter((check) => check.status !== "passed" && !(outOfScope && check.id === "scope.policy" && !check.decision));
+  return {
+    conditions: { met: titles("passed"), failed: titles("failed"), missing: titles("missing") },
+    scopeExceptions: scopeExceptions(input),
+    claims: { proven: claims("passed"), disproven: claims("failed"), unproven: claims("missing") },
+    commandRuns: input.commandRuns ?? [],
+    decisions: [
+      ...open.sort((a, b) => Number(b.status === "failed") - Number(a.status === "failed")).map(decisionFor),
+      ...(input.extraDecisions ?? []),
+      ...(verdict === "accepted" ? ["Every condition is met. Review the change and decide whether to merge it."] : [])
+    ]
+  };
 }
 
 export function buildReport(input: ReportInput): DecisionReport {
   const checks = [
     ...scopeChecks(input),
+    ...dependencyChecks(input),
     ...changeChecks(input),
     ...itemChecks("behaviors", input.behaviors, "Preserved behaviors are recorded",
       "The task record lists no behavior that must be preserved."),
     ...itemChecks("claims", input.claims, "Completion claims are recorded",
       "The task record holds no completion claim."),
     ...itemChecks("acceptance", input.acceptance, "Acceptance commands are recorded",
-      "The task record lists no acceptance command.")
-  ];
+      "The task record lists no acceptance command."),
+    ...(input.extraChecks ?? [])
+  ].map(({ decision, ...check }): ReportCheck => (decision && check.status !== "passed" ? { ...check, decision } : check));
   const describe = (check: ReportCheck) => `${check.title}: ${check.detail}`;
   const verdict = decideVerdict(checks);
   const missingEvidence = checks.filter((check) => check.status === "missing").map(describe);
@@ -211,7 +323,8 @@ export function buildReport(input: ReportInput): DecisionReport {
     missingEvidence,
     task: input.task,
     change: input.change ?? null,
-    checks
+    checks,
+    answers: answer(input, checks, verdict)
   };
 }
 
@@ -244,6 +357,56 @@ function table(headers: string[], rows: string[][]): string[] {
   ];
 }
 
+function bullets(label: string, items: string[]): string[] {
+  return items.length ? [`- ${label} (${items.length}):`, ...items.map((item) => `  - ${inline(item)}`)] : [];
+}
+
+function renderAnswers({ conditions, scopeExceptions: exceptions, claims, commandRuns, decisions }: ReportAnswers): string[] {
+  const orNone = (lines: string[], none: string) => (lines.length ? lines : [none]);
+  return [
+    "## What do you need to decide?",
+    "",
+    ...decisions.map((decision, index) => `${index + 1}. ${inline(decision)}`),
+    "",
+    "## Which conditions are met?",
+    "",
+    ...bullets("Not met", conditions.failed),
+    ...bullets("Not shown", conditions.missing),
+    ...bullets("Met", conditions.met),
+    "",
+    "## Which files went beyond the contract, and why?",
+    "",
+    ...(exceptions.length
+      ? [
+        "The reasons are the agent's own words. AgentShield has not verified them.",
+        "",
+        ...table(["File", "Problem", "Reason given by the agent"], exceptions.map((item) => [
+          item.path,
+          item.problem === "protected" ? "Protected, no explicit permission" : "Outside the task scope",
+          item.agentReason ?? "None given"
+        ]))
+      ]
+      : ["None found."]),
+    "",
+    "## Which of the agent's claims are proven?",
+    "",
+    ...orNone([
+      ...bullets("Disproven", claims.disproven),
+      ...bullets("Not proven", claims.unproven),
+      ...bullets("Proven by a command result", claims.proven)
+    ], "The agent made no claim."),
+    "",
+    "## Which tests ran on the delivered code?",
+    "",
+    ...(commandRuns.length
+      ? table(["Command", "Ran on this exact code", "Exit code", "Time"], commandRuns.map((run) => [
+        run.command, run.onDeliveredCode ? "Yes" : "No, or not shown", String(run.exitCode ?? "none"), run.ranAt ?? "Never"
+      ]))
+      : ["The task sets no acceptance command."]),
+    ""
+  ];
+}
+
 export function renderReportMarkdown(report: DecisionReport): string {
   const checkTable = (section: ReportSection) => table(
     ["Result", "Check", "Evidence"],
@@ -257,9 +420,11 @@ export function renderReportMarkdown(report: DecisionReport): string {
     "",
     `**Verdict: ${verdictLabels[report.verdict]}**`,
     "",
-    ...report.reasons.map((reason) => `- ${inline(reason)}`),
+    ...renderAnswers(report.answers),
+    "# Evidence",
     "",
     `Generated ${report.generatedAt}`,
+    ...(report.change?.contentDigest ? ["", `Delivered code: ${report.change.contentDigest}`] : []),
     "",
     "## Scope",
     "",
@@ -269,6 +434,10 @@ export function renderReportMarkdown(report: DecisionReport): string {
     `- Task status: ${report.task.status}`,
     "",
     ...checkTable("scope"),
+    "",
+    "## Dependencies",
+    "",
+    ...checkTable("dependencies"),
     "",
     "## Change",
     "",
@@ -288,8 +457,5 @@ export function renderReportMarkdown(report: DecisionReport): string {
   lines.push("", "## Preserved behaviors", "", ...checkTable("behaviors"));
   lines.push("", "## Completion claims", "", ...checkTable("claims"));
   lines.push("", "## Acceptance commands", "", ...checkTable("acceptance"));
-  if (report.verdict === "rejected" && report.missingEvidence.length) {
-    lines.push("", "## Also missing", "", ...report.missingEvidence.map((item) => `- ${inline(item)}`));
-  }
   return `${lines.join("\n")}\n`;
 }

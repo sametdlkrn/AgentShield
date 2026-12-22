@@ -62,8 +62,12 @@ async function customFilterOverrides(git: GitRunner): Promise<[string, string][]
  * - a copy of the index drops assume-unchanged and skip-worktree flags and cached file times, so every file is read again;
  * - fsmonitor, custom content filters, replaced commits and rewritten parents are turned off.
  * `git` runs from the top of the repository, and `ordinary` is the same without these measures, to tell what was hidden.
+ * Objects that `git` writes go to a temporary folder, so the user's repository does not change.
  */
-export async function withHonestGit<T>(root: string, action: (git: GitRunner, ordinary: GitRunner) => Promise<T>): Promise<T> {
+export async function withHonestGit<T>(
+  root: string,
+  action: (git: GitRunner, ordinary: GitRunner, topLevel: string) => Promise<T>
+): Promise<T> {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-index-"));
   try {
     const base: NodeJS.ProcessEnv = {
@@ -81,10 +85,19 @@ export async function withHonestGit<T>(root: string, action: (git: GitRunner, or
       ["core.sparseCheckout", "false"],
       ...await customFilterOverrides(ordinary)
     ]);
-    const git = createRunner(topLevel, { ...env, GIT_INDEX_FILE: path.join(directory, "index") });
+    const objects = path.resolve(topLevel, (await ordinary(["rev-parse", "--git-path", "objects"])).replace(/\r?\n$/, ""));
+    const scratch = path.join(directory, "objects");
+    await fs.ensureDir(scratch);
+    const git = createRunner(topLevel, {
+      ...env,
+      GIT_INDEX_FILE: path.join(directory, "index"),
+      GIT_OBJECT_DIRECTORY: scratch,
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: [objects, ...(process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES ?? "").split(path.delimiter)]
+        .filter(Boolean).join(path.delimiter)
+    });
     const entries = await createRunner(topLevel, env)(["ls-files", "--stage", "-z"]);
     await git(["update-index", "-z", "--index-info"], entries);
-    return await action(git, ordinary);
+    return await action(git, ordinary, topLevel);
   } finally {
     await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }

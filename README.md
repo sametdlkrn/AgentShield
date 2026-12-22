@@ -142,6 +142,13 @@ agentshield task create --agent codex --scope "Login form" \
   --accept "npm test"
 ```
 
+Optional parts of the contract:
+
+- `--allow-dependency "zod: validates the form"` lets the agent add that dependency. The reason is required. Any other added dependency fails `check`.
+- `--behavior-test "1: src/auth/**/*.test.ts"` records which tests cover the first `--preserve` behavior.
+- `--behavior-command "1: 2"` links the first behavior to the second `--accept` command. The behavior then counts as preserved when that command passes, without a claim from the agent.
+- `--replaces <approval code>` changes a contract you approved earlier, for example to allow one more file. Repeat the other options. The new task keeps the old starting point, so everything done since then is still measured. Use only the new code afterwards.
+
 The task records the current commit. `agentshield check` then measures everything changed since that commit, including changes the agent has already committed. With several active tasks it measures from their common ancestor. `--files` is required; pass `"**"` to allow every file on purpose.
 
 Create the task yourself, not through the agent. `task create` prints an approval code; see [Approval codes](#approval-codes).
@@ -152,11 +159,13 @@ Close the task with the agent's completion claims. A leading number links a clai
 agentshield task complete <taskId> --claim "1: All tests pass" --claim "Docs are updated"
 ```
 
+If the agent went beyond the contract, it can say why: `--reason "src/api.ts: the form calls it"` for a file, `--reason "zod: validates the form"` for a dependency. The report shows this as the agent's word. It never turns a failed check into a passed one.
+
 AgentShield runs the acceptance commands from the task record and never runs claim text. Each claim is saved as `verified` (its command exited 0), `refuted` (its command failed), or `unproven` (no linked command, or the command could not run). The link shows which command backs a claim, not that the command is a good test of it. The task stays active unless every acceptance command passes. Exit codes: `0` passed, `1` could not be verified, `2` a command failed.
 
 Acceptance commands run with your permissions, through `cmd.exe` on Windows (not PowerShell) and `/bin/sh` elsewhere. A missing command shows as `refuted` on Windows, because `cmd.exe` reports it as an ordinary failure. They are not run when the record was edited by hand after AgentShield wrote it.
 
-Each record carries a digest of its contract. `check` reports a record that was edited by hand, and `--fail-on-risk` rejects it. To change a contract, complete the task and create a new one. The digest catches edits, not a determined agent: anyone who can run AgentShield can also write a valid record, delete one, or add another. Approval codes close that gap.
+Each record carries a digest of its contract. `check` reports a record that was edited by hand, and `--fail-on-risk` rejects it. To change a contract, create a new task with `--replaces`. The digest catches edits, not a determined agent: anyone who can run AgentShield can also write a valid record, delete one, or add another. Approval codes close that gap.
 
 ### Changes hidden from git
 
@@ -206,6 +215,8 @@ What the code does not cover:
 
 ## 📋 Decision Report
 
+The report opens with the answers to five questions: what you need to decide, which conditions are met, which files went beyond the contract and why, which of the agent's claims are proven, and which tests ran on the delivered code. The evidence follows below. In JSON the answers are under `answers`.
+
 ```bash
 agentshield report <taskId>
 agentshield report <taskId> --json
@@ -219,7 +230,11 @@ The report covers one task: its scope, everything changed since its starting com
 - `rejected`: at least one check failed, for example a file outside the scope or a failed command.
 - `insufficient_evidence`: nothing failed, but something was never recorded or shown. The report lists each gap.
 
-A protected behavior counts as preserved only when a claim with the same text is linked to a passing acceptance command. A protected file needs its own entry in `--files`; a wider glob does not cover it. With `--approved`, the report runs the acceptance commands itself. Without it, the recorded results are shown, and one older than the latest file change does not count.
+A protected behavior counts as preserved when the command you linked to it with `--behavior-command` passes. Without that link, a claim with the same text must be linked to a passing acceptance command. A protected file needs its own entry in `--files`; a wider glob does not cover it. With `--approved`, the report runs the acceptance commands itself. Without it, the recorded results are shown.
+
+A result counts only for the exact code it ran on. Each run is stored with a digest of the project's files, and the report compares it with the files as they are now. The digest is the same before and after a commit and in another clone. It leaves out files that git ignores, `ignorePaths`, `AGENT_TASKS.md` and `AGENT_CONTEXT.md`. A command that changes project files while it runs gives no usable result. Results recorded by an older version have no digest, so run `task complete` again.
+
+An added dependency is rejected when nobody gave a reason. With only the agent's reason the verdict is `insufficient_evidence`, because the decision is yours. It passes when the contract allows it with `--allow-dependency`. AgentShield compares the entries of `package.json`, including overrides and a known name that now points to another source. For other manifests it recognises, such as `requirements.txt` or `Cargo.toml`, it reports every change under the file's path. It does not inspect lockfiles, so review a change to one yourself.
 
 `--out` writes `<taskId>.json` and `<taskId>.md`. Choose a folder outside the project, or the reports count as changed files. `--require-accepted` exits with `0` for accepted, `2` for rejected, and `1` for insufficient evidence. A code that matches no record exits with `2` and prints no report.
 

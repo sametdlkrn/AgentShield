@@ -1,23 +1,27 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import fs from "fs-extra";
-import { AgentShieldConfig, AgentTask, TaskOverlap } from "./types";
+import { AgentShieldConfig, AgentTask, AllowedDependency, BehaviorTest, StatedReason, TaskOverlap } from "./types";
 import { defaultConfig } from "../config/config";
 import { snapshotIgnoredFiles } from "./ignoredFiles";
-import { evaluateClaims, isAccepted, parseClaims, parseEvidence, renderClaims, renderEvidence, runAcceptanceCommands } from "./claims";
+import {
+  evaluateClaims, isAccepted, parseClaims, parseEvidence, parseReason, renderClaims, renderEvidence, renderReasons, runAcceptanceCommands
+} from "./claims";
+import { contentReader } from "./content";
+import { TASKS_FILE } from "./ownFiles";
 import { matchesAnyPath, patternsMayOverlap } from "./pathMatcher";
 import { getHeadCommit } from "../git/gitClient";
 
-export const TASKS_FILE = "AGENT_TASKS.md";
+export { TASKS_FILE };
 const START = "<!-- AGENTSHIELD_TASKS_START -->";
 const END = "<!-- AGENTSHIELD_TASKS_END -->";
 const NONE = "(none)";
 // A list section ends where the next of these fields starts.
-const CONTRACT_FIELDS = ["Base Commit", "Contract Digest", "Ignored Files Digest", "Protected Behaviors", "Acceptance Commands", "Claims", "Evidence", "Allowed Files"];
+const CONTRACT_FIELDS = ["Base Commit", "Contract Digest", "Ignored Files Digest", "Allowed Dependencies", "Behavior Tests", "Protected Behaviors", "Acceptance Commands", "Claims", "Evidence", "Reasons", "Allowed Files"];
 
 export type CreateTaskInput =
   Pick<AgentTask, "agentName" | "scope" | "summary" | "allowedFiles"> &
-  Partial<Pick<AgentTask, "protectedBehaviors" | "acceptanceCommands">>;
+  Partial<Pick<AgentTask, "protectedBehaviors" | "acceptanceCommands" | "allowedDependencies" | "behaviorTests">>;
 
 export async function ensureTasksFile(root: string): Promise<string> {
   const target = path.join(root, TASKS_FILE);
@@ -35,11 +39,37 @@ ${END}
   return target;
 }
 
+const dependencyLines = (items: AllowedDependency[]) => renderReasons(items.map((item) => ({ subject: item.name, text: item.reason })));
+
+// "2 [command 1]: a.test.ts, b.test.ts" links the second protected behavior to files and to the first acceptance command.
+function behaviorTestLines(task: AgentTask, items: BehaviorTest[]): string[] {
+  return items.map((item) => {
+    const command = item.command === undefined ? "" : ` [command ${task.acceptanceCommands.indexOf(item.command) + 1}]`;
+    return `${task.protectedBehaviors.indexOf(item.behavior) + 1}${command}: ${item.files.join(", ")}`;
+  });
+}
+
+function parseBehaviorTests(lines: string[], behaviors: string[], commands: string[]): BehaviorTest[] {
+  return lines.flatMap((line) => {
+    const match = line.match(/^(\d+)(?: \[command (\d+)\])?:(.*)$/);
+    const behavior = match ? behaviors[Number(match[1]) - 1] : undefined;
+    if (!match || behavior === undefined) {
+      return [];
+    }
+    const command = match[2] ? commands[Number(match[2]) - 1] : undefined;
+    const files = match[3].split(",").map((item) => item.trim()).filter(Boolean);
+    return [{ behavior, files, ...(command === undefined ? {} : { command }) }];
+  });
+}
+
 function digestContract(task: AgentTask): string {
   const contract = [
     task.id, task.status, task.scope, task.baseCommit, task.protectedBehaviors, task.acceptanceCommands, task.allowedFiles,
     ...(task.ignoredFilesDigest ? [`ignored files ${task.ignoredFilesDigest}`] : []),
-    ...(task.claims && task.evidence ? [renderClaims(task.claims, task.evidence), renderEvidence(task.evidence)] : [])
+    ...(task.claims && task.evidence ? [renderClaims(task.claims, task.evidence), renderEvidence(task.evidence)] : []),
+    ...(task.allowedDependencies ? [{ allowedDependencies: dependencyLines(task.allowedDependencies) }] : []),
+    ...(task.behaviorTests ? [{ behaviorTests: behaviorTestLines(task, task.behaviorTests) }] : []),
+    ...(task.reasons ? [{ reasons: renderReasons(task.reasons) }] : [])
   ];
   return `sha256:${createHash("sha256").update(JSON.stringify(contract)).digest("hex")}`;
 }
@@ -63,7 +93,7 @@ function taskToMarkdown(task: AgentTask): string {
 ${listToMarkdown(renderClaims(task.claims, task.evidence))}
 - Evidence:
 ${listToMarkdown(renderEvidence(task.evidence))}
-`
+${task.reasons ? `- Reasons:\n${listToMarkdown(renderReasons(task.reasons))}\n` : ""}`
     : "";
   return `### ${task.id}
 - Agent: ${task.agentName}
@@ -72,7 +102,9 @@ ${listToMarkdown(renderEvidence(task.evidence))}
 - Summary: ${task.summary}
 - Base Commit: ${task.baseCommit ?? NONE}
 - Contract Digest: ${task.contractDigest ?? NONE}
-${task.ignoredFilesDigest ? `- Ignored Files Digest: ${task.ignoredFilesDigest}\n` : ""}- Protected Behaviors:
+${task.ignoredFilesDigest ? `- Ignored Files Digest: ${task.ignoredFilesDigest}\n` : ""}${
+  task.allowedDependencies ? `- Allowed Dependencies:\n${listToMarkdown(dependencyLines(task.allowedDependencies))}\n` : ""}${
+  task.behaviorTests ? `- Behavior Tests:\n${listToMarkdown(behaviorTestLines(task, task.behaviorTests))}\n` : ""}- Protected Behaviors:
 ${listToMarkdown(task.protectedBehaviors)}
 - Acceptance Commands:
 ${listToMarkdown(task.acceptanceCommands)}
@@ -111,6 +143,10 @@ export function parseTasks(markdown: string): AgentTask[] {
     const evidence = parseEvidence(list("Evidence"));
     const hasOutcome = lines.some((line) => line.startsWith("- Evidence:"));
     const ignoredFilesDigest = optionalField("Ignored Files Digest");
+    const reasons = (name: string) => list(name).flatMap((line) => parseReason(line) ?? []);
+    const allowedDependencies = reasons("Allowed Dependencies").map((item) => ({ name: item.subject, reason: item.text }));
+    const behaviorTests = parseBehaviorTests(list("Behavior Tests"), list("Protected Behaviors"), list("Acceptance Commands"));
+    const statedReasons = reasons("Reasons");
     const status = field("Status") === "completed" ? "completed" : "active";
     return {
       id,
@@ -124,6 +160,9 @@ export function parseTasks(markdown: string): AgentTask[] {
       acceptanceCommands: list("Acceptance Commands"),
       allowedFiles: list("Allowed Files"),
       ...(ignoredFilesDigest ? { ignoredFilesDigest } : {}),
+      ...(allowedDependencies.length ? { allowedDependencies } : {}),
+      ...(behaviorTests.length ? { behaviorTests } : {}),
+      ...(statedReasons.length ? { reasons: statedReasons } : {}),
       ...(hasOutcome ? { claims: parseClaims(list("Claims"), evidence), evidence } : {})
     };
   });
@@ -150,7 +189,16 @@ function cleanCommand(value: string): string {
   return command;
 }
 
-export async function createTask(root: string, input: CreateTaskInput, config: AgentShieldConfig = defaultConfig): Promise<AgentTask> {
+/**
+ * `replaced` is a task the user approved earlier. The new one keeps its starting point, so that what the agent
+ * has done since then is still measured.
+ */
+export async function createTask(
+  root: string,
+  input: CreateTaskInput,
+  config: AgentShieldConfig = defaultConfig,
+  replaced?: AgentTask
+): Promise<AgentTask> {
   const allowedFiles = input.allowedFiles.map(singleLine).filter(Boolean);
   if (!allowedFiles.length) {
     throw new Error("A task needs at least one allowed file pattern, for example --files \"src/ui/**\".");
@@ -163,9 +211,11 @@ export async function createTask(root: string, input: CreateTaskInput, config: A
     allowedFiles,
     protectedBehaviors: (input.protectedBehaviors ?? []).map(singleLine).filter(Boolean),
     acceptanceCommands: (input.acceptanceCommands ?? []).map(cleanCommand).filter(Boolean),
-    baseCommit: await getHeadCommit(root),
+    ...(input.allowedDependencies?.length ? { allowedDependencies: input.allowedDependencies } : {}),
+    ...(input.behaviorTests?.length ? { behaviorTests: input.behaviorTests } : {}),
+    baseCommit: replaced ? replaced.baseCommit : await getHeadCommit(root),
     contractDigest: null,
-    ignoredFilesDigest: await snapshotIgnoredFiles(root, config),
+    ignoredFilesDigest: replaced ? replaced.ignoredFilesDigest : await snapshotIgnoredFiles(root, config),
     id: `TASK-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}`,
     status: "active"
   };
@@ -185,7 +235,7 @@ export async function createTask(root: string, input: CreateTaskInput, config: A
 export async function completeTask(
   root: string,
   taskId: string,
-  outcome: Pick<AgentTask, "status" | "claims" | "evidence"> = { status: "completed" }
+  outcome: Pick<AgentTask, "status" | "claims" | "evidence" | "reasons"> = { status: "completed" }
 ): Promise<boolean> {
   const markdown = await readTasksMarkdown(root);
   const tasks = parseTasks(markdown);
@@ -212,7 +262,12 @@ export async function completeTask(
  * Runs the task's own acceptance commands, checks the claims against the results, and records both.
  * The task stays active unless every acceptance command passed.
  */
-export async function verifyAndCompleteTask(root: string, taskId: string, claims: string[]): Promise<AgentTask | undefined> {
+export async function verifyAndCompleteTask(
+  root: string,
+  taskId: string,
+  claims: string[],
+  options: { config?: AgentShieldConfig; reasons?: StatedReason[] } = {}
+): Promise<AgentTask | undefined> {
   const task = (await listTasks(root)).find((item) => item.id === taskId);
   if (!task) {
     return undefined;
@@ -223,11 +278,17 @@ export async function verifyAndCompleteTask(root: string, taskId: string, claims
       "Restore the record, or delete it and create a new task."
     );
   }
-  const evidence = await runAcceptanceCommands(root, task.acceptanceCommands);
+  const evidence = await runAcceptanceCommands(
+    root,
+    task.acceptanceCommands,
+    "inherit",
+    contentReader(root, options.config ?? defaultConfig, task)
+  );
   const outcome = {
     status: isAccepted(evidence) ? "completed" as const : "active" as const,
     claims: evaluateClaims(claims, evidence),
-    evidence
+    evidence,
+    reasons: options.reasons?.length ? options.reasons : undefined
   };
   // Reads the file again, so records changed while the commands ran are kept.
   return (await completeTask(root, taskId, outcome))

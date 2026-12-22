@@ -94,6 +94,8 @@ export function formatProblem(result: CheckResult): string[] {
       lines.push(`Outside assigned agent scope${shortFile(finding.file)}`);
     } else if (finding.message === "Task record edited after creation") {
       lines.push(`Task record edited after creation: ${finding.detail}`);
+    } else if (finding.message === "Dependency not allowed by the task") {
+      lines.push(`Dependency not allowed by the task: ${finding.detail}`);
     } else if (finding.message === "Approved task not found" || finding.message === "Task without an approval code ignored") {
       lines.push(`${finding.message}: ${finding.detail}`);
     } else if (finding.message === "Change hidden from git status") {
@@ -145,6 +147,8 @@ export function formatWhyItMatters(result: CheckResult): string[] {
       reasons.add("Outside assigned agent scope means the AI may be drifting from the requested task.");
     } else if (finding.message === "Task record edited after creation") {
       reasons.add("The limits in this record may not be the ones you set. Restore it, or complete the task and create a new one.");
+    } else if (finding.message === "Dependency not allowed by the task") {
+      reasons.add("A new dependency runs code from someone else, so the task must allow it with a reason.");
     } else if (finding.message === "Approved task not found") {
       reasons.add("Without the task you approved, nothing shows which files the agent was allowed to change.");
     } else if (finding.message === "Task without an approval code ignored") {
@@ -241,6 +245,9 @@ export function printCheckResult(result: CheckResult): void {
   if (result.editedTaskIds.length) {
     console.log(pc.red(`Policy: task record edited after creation: ${result.editedTaskIds.join(", ")}.`));
   }
+  if (result.unapprovedDependencies?.length) {
+    console.log(pc.red(`Policy: added dependency not allowed by the task: ${result.unapprovedDependencies.join(", ")}.`));
+  }
   if (result.unrelatedFiles.length) {
     console.log(pc.red(`Policy: ${result.unrelatedFiles.length} changed file(s) outside the active task scope.`));
   }
@@ -305,6 +312,9 @@ export function printTasks(tasks: AgentTask[], overlaps: TaskOverlap[]): void {
     for (const command of task.acceptanceCommands) {
       console.log(`  Must pass: ${command}`);
     }
+    for (const item of task.allowedDependencies ?? []) {
+      console.log(`  May add dependency: ${item.name} (${item.reason})`);
+    }
     if (task.summary) {
       console.log(`  Summary: ${task.summary}`);
     }
@@ -338,6 +348,13 @@ export function printTaskOutcome(task: AgentTask): void {
   }
   for (const claim of claims) {
     console.log(`- ${color[claim.status](claim.status.toUpperCase())} ${claim.text}${claim.command ? ` [${claim.command}]` : ""}`);
+  }
+
+  if (task.reasons?.length) {
+    console.log(pc.bold("Reasons given, not verified:"));
+    for (const reason of task.reasons) {
+      console.log(`- ${reason.subject}: ${reason.text}`);
+    }
   }
 
   console.log("");

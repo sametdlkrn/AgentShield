@@ -3,40 +3,68 @@ import fs from "fs-extra";
 import { simpleGit } from "simple-git";
 import { findApprovedTask, UNMATCHED_APPROVAL } from "./approval";
 import { evidenceStatus, runAcceptanceCommands } from "./claims";
+import { isUnchecked, readContent, contentReader } from "./content";
+import { allowedReason, findAddedDependencies } from "./dependencies";
 import { getGitChanges } from "../git/gitClient";
-import { buildReport, DecisionReport, MeasuredChange, ReportEvidence, ReportItem } from "./report";
+import { buildReport, CommandRun, DecisionReport, MeasuredChange, ReportEvidence, ReportItem, statedReason } from "./report";
 import { withIgnoredFiles } from "./ignoredFiles";
 import { matchesAnyPath } from "./pathMatcher";
 import { isContractEdited, listTasks } from "./tasks";
-import { isCheckPassing, levelFromScore, ownFiles, scoreChangedFiles } from "./risk";
-import { AgentShieldConfig, AgentTask, ChangedFile, CheckResult, TaskClaim } from "./types";
+import { isCheckPassing, isRiskAllowed, levelFromScore, scoreChangedFiles } from "./risk";
+import { AgentShieldConfig, AgentTask, ChangedFile, CheckResult, CommandEvidence, TaskClaim } from "./types";
 
-const missing = (detail: string): ReportEvidence => ({ status: "missing", detail });
+const missing = (detail: string, decision?: string): ReportEvidence => ({ status: "missing", detail, ...(decision ? { decision } : {}) });
 
-/**
- * Judges a command by its recorded exit code. `lastChangeAt` is when the measured
- * files last changed: a result older than that describes different code.
- */
-export function commandEvidence(task: AgentTask, command: string, lastChangeAt?: number): ReportEvidence {
+/** The code a result must belong to. */
+export interface DeliveredCode {
+  /** Undefined when it could not be computed. No result can then be tied to the code. */
+  contentDigest: string | undefined;
+  /** When a protected file that git ignores last changed. The digest does not cover those files. */
+  ignoredChangedAt?: number;
+}
+
+function latestRun(task: AgentTask, command: string): CommandEvidence | undefined {
+  const runs = (task.evidence ?? []).filter((item) => item.command === command);
+  return runs.length ? runs.reduce((a, b) => (Date.parse(b.ranAt) >= Date.parse(a.ranAt) ? b : a)) : undefined;
+}
+
+/** Why a result says nothing about the delivered code, or undefined when it does. */
+function mismatch(run: CommandEvidence, delivered: DeliveredCode): string | undefined {
+  if (!delivered.contentDigest) {
+    return `"${run.command}" ran at ${run.ranAt}, but the exact version of the delivered code could not be determined.`;
+  }
+  if (!run.contentDigest) {
+    return `"${run.command}" ran at ${run.ranAt}, but the result is not tied to one version of the code: `
+      + "the files changed during the run, or an older AgentShield recorded it. Run it again.";
+  }
+  if (run.contentDigest !== delivered.contentDigest) {
+    return `"${run.command}" ran at ${run.ranAt} on different code than the code delivered now. Run it again.`;
+  }
+  return delivered.ignoredChangedAt !== undefined && delivered.ignoredChangedAt > Date.parse(run.ranAt)
+    ? `"${run.command}" ran at ${run.ranAt}, before the latest change to a protected file that git ignores. Run it again.`
+    : undefined;
+}
+
+/** Judges a command by its recorded exit code. With `delivered`, only a run on exactly that code counts. */
+export function commandEvidence(task: AgentTask, command: string, delivered?: DeliveredCode): ReportEvidence {
   if (!task.acceptanceCommands.includes(command)) {
     return missing(`"${command}" is not one of the task's acceptance commands.`);
   }
-  const runs = (task.evidence ?? []).filter((item) => item.command === command);
-  if (!runs.length) {
+  const latest = latestRun(task, command);
+  if (!latest) {
     return missing(`No recorded run of "${command}".`);
   }
 
-  const latest = runs.reduce((a, b) => (Date.parse(b.ranAt) >= Date.parse(a.ranAt) ? b : a));
-  const ranAt = Date.parse(latest.ranAt);
-  if (Number.isNaN(ranAt)) {
+  if (Number.isNaN(Date.parse(latest.ranAt))) {
     return missing(`The run of "${command}" has no valid time.`);
   }
   const status = evidenceStatus(latest);
   if (status === "unproven") {
     return missing(`"${command}" did not run to completion at ${latest.ranAt}.`);
   }
-  if (lastChangeAt !== undefined && lastChangeAt > ranAt) {
-    return missing(`"${command}" ran at ${latest.ranAt}, before the latest file change. Run it again.`);
+  const problem = delivered && mismatch(latest, delivered);
+  if (problem) {
+    return missing(problem);
   }
   return {
     status: status === "verified" ? "passed" : "failed",
@@ -45,20 +73,24 @@ export function commandEvidence(task: AgentTask, command: string, lastChangeAt?:
 }
 
 /** The recorded claim status is not trusted on its own; the command result decides. */
-function claimEvidence(task: AgentTask, claim: TaskClaim, lastChangeAt?: number): ReportEvidence {
+function claimEvidence(task: AgentTask, claim: TaskClaim, delivered?: DeliveredCode): ReportEvidence {
   return claim.command
-    ? commandEvidence(task, claim.command, lastChangeAt)
+    ? commandEvidence(task, claim.command, delivered)
     : missing("The claim is not linked to a command.");
 }
 
 /** Claims are stored with single spaces and with "<!--" broken up, so compare in that form. */
 const normalizeText = (value: string) => value.trim().replace(/\s+/g, " ").replace(/<!--/g, "< !--");
 
-/** A behavior counts as preserved only when a claim with the same text has evidence. */
-export function behaviorEvidence(task: AgentTask, behavior: string, lastChangeAt?: number): ReportEvidence {
+/** A behavior counts as preserved when the command the user linked to it, or else a claim with the same text, has evidence. */
+export function behaviorEvidence(task: AgentTask, behavior: string, delivered?: DeliveredCode): ReportEvidence {
+  const linked = task.behaviorTests?.find((item) => item.behavior === behavior && item.command !== undefined);
+  if (linked?.command !== undefined) {
+    return commandEvidence(task, linked.command, delivered);
+  }
   const results = (task.claims ?? [])
     .filter((claim) => normalizeText(claim.text) === normalizeText(behavior))
-    .map((claim) => claimEvidence(task, claim, lastChangeAt));
+    .map((claim) => claimEvidence(task, claim, delivered));
   return results.find((result) => result.status === "failed")
     ?? results.find((result) => result.status === "passed")
     ?? results[0]
@@ -95,14 +127,16 @@ async function measureChange(
       return { reason: "The project is not a readable git repository." };
     }
     const changedFiles = skipIgnoredFiles ? changes.changedFiles : await withIgnoredFiles(root, config, [task], changes.changedFiles);
-    const unchecked = (file: ChangedFile) => ownFiles.includes(file.path) || matchesAnyPath(file.path, config.ignorePaths);
+    const unchecked = (file: ChangedFile) => isUnchecked(file, config);
+    const contentDigest = await readContent(root, config, task).catch(() => undefined);
     return {
       change: {
         baseCommit: task.baseCommit,
         headCommit: (await simpleGit(root).revparse(["HEAD"])).trim(),
         files: changedFiles.filter((file) => !unchecked(file)),
         uncheckedFiles: changedFiles.filter(unchecked).map((file) => file.path),
-        ignoredFilesChecked: !skipIgnoredFiles && Boolean(task.ignoredFilesDigest)
+        ignoredFilesChecked: !skipIgnoredFiles && Boolean(task.ignoredFilesDigest),
+        ...(contentDigest ? { contentDigest } : {})
       }
     };
   } catch (error) {
@@ -117,7 +151,8 @@ function recordEvidence(task: AgentTask, approved: boolean): ReportEvidence {
   // An agent can write a record with a valid digest, so only the user's code shows whose contract this is.
   return approved
     ? { status: "passed", detail: "The task record and the project rules match the approval code." }
-    : missing("No approval code was given, so nothing shows that this is the task you created. Pass --approved with the code from task create.");
+    : missing("No approval code was given, so nothing shows that this is the task you created. Pass --approved with the code from task create.",
+      "Run this report again with --approved and the code you kept. Until then, treat every result here as the agent's word.");
 }
 
 /** Applies the same policy as `check --fail-on-risk`, but to this task's change and scope only. */
@@ -140,8 +175,46 @@ function policyEvidence(config: AgentShieldConfig, task: AgentTask, change: Meas
   return {
     status: isCheckPassing(result) ? "passed" : "failed",
     detail: `Risk is ${result.risk} (${result.score}/100), policy allows ${result.allowedRiskLevel}.`
-      + (unrelatedFiles.length ? ` ${unrelatedFiles.length} file(s) outside the task scope.` : "")
+      + (unrelatedFiles.length ? ` ${unrelatedFiles.length} file(s) outside the task scope.` : ""),
+    ...(isRiskAllowed(result.risk, result.allowedRiskLevel) ? {} : {
+      decision: `The change is riskier than this project allows (${result.risk}, allowed ${result.allowedRiskLevel}). `
+        + "Have it split into smaller tasks, or review it yourself. A wider scope does not change this."
+    })
   };
+}
+
+/** The agent's own reason leaves the decision open: only the task the user approved can allow a dependency. */
+async function dependencyItems(root: string, task: AgentTask, change: MeasuredChange): Promise<ReportItem[]> {
+  return (await findAddedDependencies(root, change.baseCommit, change.files)).map((item) => {
+    const allowed = allowedReason(task, item);
+    const reason = statedReason(task.reasons, item.name);
+    const approve = `To allow it, create a new task with --replaces <approval code> and --allow-dependency "${item.name}: <reason>".`;
+    const evidence: ReportEvidence = allowed
+      ? { status: "passed", detail: `${item.detail}. You allowed it: ${allowed}` }
+      : reason
+        ? missing(
+          `${item.detail}. Reason given by the agent, not verified: ${reason}`,
+          `Decide whether ${item.name} is needed. The agent says: ${reason}. ${approve}`
+        )
+        : {
+          status: "failed",
+          detail: `${item.detail}, without a reason.`,
+          decision: `Have ${item.name} removed, or ask the agent why it is needed. ${approve}`
+        };
+    return { text: `Dependency: ${item.name}`, evidence };
+  });
+}
+
+function commandRuns(task: AgentTask, delivered: DeliveredCode): CommandRun[] {
+  return task.acceptanceCommands.map((command) => {
+    const run = latestRun(task, command);
+    return {
+      command,
+      exitCode: run?.exitCode ?? null,
+      ranAt: run?.ranAt ?? null,
+      onDeliveredCode: Boolean(run && !mismatch(run, delivered))
+    };
+  });
 }
 
 /** The approval code matches no record with this id, so there is no trusted contract to report on. */
@@ -171,8 +244,8 @@ async function selectTask(
 }
 
 /** Replaces recorded results, which an agent could have written, with results from running the commands now. */
-async function withFreshEvidence(root: string, task: AgentTask): Promise<AgentTask> {
-  const evidence = await runAcceptanceCommands(root, task.acceptanceCommands, "stderr");
+async function withFreshEvidence(root: string, config: AgentShieldConfig, task: AgentTask): Promise<AgentTask> {
+  const evidence = await runAcceptanceCommands(root, task.acceptanceCommands, "stderr", contentReader(root, config, task));
   return {
     ...task,
     evidence,
@@ -194,9 +267,12 @@ export async function createReport(
   const recorded = await selectTask(root, config, taskId, approval);
   const record = recordEvidence(recorded, approval !== undefined);
   // An edited record fails the report anyway.
-  const task = approval !== undefined && record.status === "passed" ? await withFreshEvidence(root, recorded) : recorded;
+  const task = approval !== undefined && record.status === "passed" ? await withFreshEvidence(root, config, recorded) : recorded;
   const { change, reason } = await measureChange(root, config, task, Boolean(options.skipIgnoredFiles));
-  const lastChangeAt = change ? await lastChangeTime(root, change.files) : undefined;
+  const delivered: DeliveredCode = {
+    contentDigest: change?.contentDigest,
+    ignoredChangedAt: change && await lastChangeTime(root, change.files.filter((file) => file.ignoredByGit))
+  };
   const items = (texts: string[], evidence: (text: string) => ReportEvidence): ReportItem[] =>
     texts.map((text) => ({ text, evidence: evidence(text) }));
 
@@ -209,8 +285,10 @@ export async function createReport(
     changeMissingReason: reason,
     // The recorded task: its digest covers the recorded results, not the fresh ones.
     policy: change && policyEvidence(config, recorded, change),
-    behaviors: items(task.protectedBehaviors, (text) => behaviorEvidence(task, text, lastChangeAt)),
-    claims: task.claims?.map((claim) => ({ text: claim.text, evidence: claimEvidence(task, claim, lastChangeAt) })),
-    acceptance: items(task.acceptanceCommands, (command) => commandEvidence(task, command, lastChangeAt))
+    dependencies: change && await dependencyItems(root, task, change),
+    behaviors: items(task.protectedBehaviors, (text) => behaviorEvidence(task, text, delivered)),
+    claims: task.claims?.map((claim) => ({ text: claim.text, evidence: claimEvidence(task, claim, delivered) })),
+    acceptance: items(task.acceptanceCommands, (command) => commandEvidence(task, command, delivered)),
+    commandRuns: commandRuns(task, delivered)
   });
 }

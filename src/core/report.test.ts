@@ -24,6 +24,7 @@ function completeInput(): ReportInput {
     change: { baseCommit: "a".repeat(40), headCommit: "b".repeat(40), files: [changed("src/http/retry.ts")], uncheckedFiles: [], ignoredFilesChecked: true },
     record: passed("digest matches"),
     policy: passed("LOW (0/100)"),
+    dependencies: [],
     behaviors: [{ text: "Timeout stays 30s", evidence: passed("npm test exited 0") }],
     claims: [{ text: "Tests pass", evidence: passed("npm test exited 0") }],
     acceptance: [{ text: "npm test", evidence: passed("npm test exited 0") }]
@@ -64,7 +65,7 @@ describe("decision report", () => {
     expect(buildReport(input).verdict).toBe("accepted");
   });
 
-  it.each(["change", "policy", "behaviors", "claims", "acceptance"] as const)("reports insufficient evidence when %s is not recorded", (field) => {
+  it.each(["change", "policy", "dependencies", "behaviors", "claims", "acceptance"] as const)("reports insufficient evidence when %s is not recorded", (field) => {
     const input = completeInput();
     delete input[field];
     const report = buildReport(input);
@@ -92,7 +93,42 @@ describe("decision report", () => {
     const report = buildReport(input);
     expect(report.verdict).toBe("rejected");
     expect(report.missingEvidence).toHaveLength(1);
-    expect(renderReportMarkdown(report)).toContain("## Also missing");
+    expect(renderReportMarkdown(report)).toContain("- Not shown (1):");
+  });
+
+  it("answers the user's questions, with the agent's reasons marked as unverified", () => {
+    const input = completeInput();
+    input.change!.files.push(changed("src/ui/button.ts"), changed("src/auth/session.ts"));
+    input.task.reasons = [{ subject: "src\\ui\\button.ts", text: "The form needs it" }];
+    input.claims = [
+      { text: "Tests pass", evidence: passed("npm test exited 0") },
+      { text: "Docs updated", evidence: { status: "missing", detail: "Not linked." } }
+    ];
+    input.commandRuns = [{ command: "npm test", exitCode: 0, ranAt: "2026-01-01T00:00:00.000Z", onDeliveredCode: false }];
+    const report = buildReport(input);
+
+    expect(report.answers.scopeExceptions).toEqual([
+      { path: "src/ui/button.ts", problem: "outside_scope", agentReason: "The form needs it" },
+      { path: "src/auth/session.ts", problem: "outside_scope", agentReason: null }
+    ]);
+    expect(report.verdict).toBe("rejected");
+    expect(report.answers.claims).toEqual({ proven: ["Tests pass"], disproven: [], unproven: ["Docs updated"] });
+    expect(report.answers.decisions[0]).toContain("Keep or undo the changes outside the scope: src/ui/button.ts, src/auth/session.ts");
+    const markdown = renderReportMarkdown(report);
+    expect(markdown).toContain("AgentShield has not verified them.");
+    expect(markdown).toContain("| src/auth/session.ts | Outside the task scope | None given |");
+    expect(markdown).toContain("| npm test | No, or not shown | 0 |");
+  });
+
+  it("counts added checks toward the verdict, and added points only as decisions", () => {
+    const input = completeInput();
+    input.extraDecisions = ["A test became shorter."];
+    expect(buildReport(input)).toMatchObject({ verdict: "accepted", answers: { decisions: ["A test became shorter.", expect.any(String)] } });
+
+    input.extraChecks = [{ id: "behaviors.tests", section: "behaviors", title: "Tests kept", status: "failed", detail: "One was skipped." }];
+    const report = buildReport(input);
+    expect(report.verdict).toBe("rejected");
+    expect(report.answers.decisions[0]).toContain("Tests kept");
   });
 
   it("does not let recorded text forge report lines", () => {

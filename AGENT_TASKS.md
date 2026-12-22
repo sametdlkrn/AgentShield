@@ -24,4 +24,28 @@ Tasks define what each AI coding agent is allowed to touch.
 - Allowed Files:
   - docs/roadmap.md
 
+### TASK-20261222132829
+- Agent: claude
+- Status: completed
+- Scope: Contract and evidence report
+- Summary: 
+- Base Commit: 1f86fc200357ba0c2688cd0f4f3a9c42750a7496
+- Contract Digest: sha256:479e23ba8d3e1a6d0c96d1b6a4ac2ebc521494cfd4b1cc1e84e6938a0307d3f2
+- Ignored Files Digest: none
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 2: Existing tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-22T13:29:12.990Z: npm run build
+  - 2: exit 0 at 2026-12-22T13:32:07.503Z: npm test
+- Allowed Files:
+  - src/**
+  - README.md
+  - CHANGELOG.md
+  - docs/github-checks.md
+
 <!-- AGENTSHIELD_TASKS_END -->
