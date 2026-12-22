@@ -5,8 +5,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { completeTask } from "../core/tasks";
 
-// These tests start many git processes, which is slow on Windows.
-vi.setConfig({ testTimeout: 60_000, hookTimeout: 30_000 });
+// These tests start many processes, which can be very slow on Windows. The limit only ends a test that hangs.
+vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
 
 let root: string;
 

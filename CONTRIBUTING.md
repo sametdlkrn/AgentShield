@@ -5,7 +5,7 @@ AgentShield should stay fast, deterministic, and easy to run locally.
 ## Development
 
 ```bash
-npm install
+npm ci
 npm run build
 npm test
 npm run check

@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
+- The package for `npm install -g` is attached to the GitHub release and holds the compiled program. `npm install -g github:...` does not work with npm 10 and 11.
+- `finish --no-push` shows the report command with an example code, so that only the code has to be replaced.
+- `report --approved` no longer calls the agent's claim wrong when a command failed while the project's packages are not installed. The verdict is then `insufficient_evidence`, and the report asks you to install them.
+- The report lists a decision once when several checks need it.
 - Added `start [branch]`: creates a branch from the newest default branch, records the task, and shows the complete approval line for GitHub. It asks for missing parts of the contract.
 - Added `finish`: checks the scope, runs the acceptance commands, then commits and pushes after you confirm, and shows the address for the pull request.
 - `task create` also shows the complete approval line when the repository has the GitHub checks.

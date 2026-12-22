@@ -2,6 +2,7 @@ import pc from "picocolors";
 import { AdvancedAnalysisResult } from "../core/advancedAnalyzer";
 import { CheckResult, RiskLevel, AgentTask, TaskOverlap } from "../core/types";
 import { isCheckPassing, isRiskAllowed, isVerified } from "../core/risk";
+import { VERSION } from "../utils/version";
 
 const separator = "\u2501".repeat(19);
 const shield = "\u{1F6E1}\uFE0F";
@@ -33,7 +34,7 @@ export function heading(value: string): void {
 }
 
 export function printBanner(): void {
-  console.log(`${shield} AgentShield v0.1`);
+  console.log(`${shield} AgentShield v${VERSION}`);
   console.log("AI Code Safety Layer Active");
 }
 

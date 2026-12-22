@@ -31,7 +31,7 @@ CONTRIBUTING.md
 LICENSE
 README.md
 SECURITY.md
-agentshield-0.1.0.vsix
+agentshield-0.2.0.vsix
 agentshield.config.example.json
 agentshield.config.json
 analyzer

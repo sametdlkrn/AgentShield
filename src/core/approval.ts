@@ -5,6 +5,9 @@ import { AgentShieldConfig, AgentTask } from "./types";
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const CODE_LENGTH = 16;
 
+/** Shows the form of a code. It matches no task. */
+export const EXAMPLE_CODE = "7KQ2-9XWM-4T8C-P13N";
+
 function format(code: string): string {
   return code.match(/.{4}/g)!.join("-");
 }
@@ -32,7 +35,7 @@ export function approvalCode(task: AgentTask, config: AgentShieldConfig): string
 export function normalizeApprovalCode(value: string): string {
   const code = value.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
   if (code.length !== CODE_LENGTH || [...code].some((character) => !ALPHABET.includes(character))) {
-    throw new Error(`"${value}" is not an approval code. Use the code printed by task create, for example 7KQ2-9XWM-4T8C-P13N.`);
+    throw new Error(`"${value}" is not an approval code. Use the code printed by task create, for example ${EXAMPLE_CODE}.`);
   }
   return format(code);
 }

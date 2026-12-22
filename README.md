@@ -66,10 +66,17 @@ AgentShield adds a safety layer between AI and your codebase.
 
 ## ⚡ Quick Start
 
-```bash
-npm install
-npm link
+Download `agentshield-0.2.0.tgz` from the [0.2.0 release](https://github.com/sametdlkrn/AgentShield/releases/tag/v0.2.0), open a terminal in that folder, and install it. This needs Node.js 18 or newer and Git.
 
+```bash
+npm install -g ./agentshield-0.2.0.tgz
+```
+
+The name `agentshield` on npm belongs to another project, so do not use `npm install agentshield` or `npx agentshield`. To install from the source instead, clone this repository and run `npm ci` and `npm install -g .` in it.
+
+Then, in your own project:
+
+```bash
 agentshield init
 agentshield scan
 agentshield check
@@ -261,7 +268,7 @@ The report covers one task: its scope, everything changed since its starting com
 
 A protected behavior counts as preserved only when its own test shows it; see [Existing behavior](#existing-behavior). A protected file needs its own entry in `--files`; a wider glob does not cover it. With `--approved`, the report runs the acceptance commands itself. Without it, the recorded results are shown.
 
-A result counts only for the exact code it ran on. Each run is stored with a digest of the project's files, and the report compares it with the files as they are now. The digest is the same before and after a commit and in another clone. It leaves out files that git ignores, `ignorePaths`, `AGENT_TASKS.md` and `AGENT_CONTEXT.md`. A command that changes project files while it runs gives no usable result. Results recorded by an older version have no digest, so run `task complete` again.
+A result counts only for the exact code it ran on. Each run is stored with a digest of the project's files, and the report compares it with the files as they are now. The digest is the same before and after a commit and in another clone. It leaves out files that git ignores, `ignorePaths`, `AGENT_TASKS.md` and `AGENT_CONTEXT.md`. A command that changes project files while it runs gives no usable result. With `--approved`, neither does a command that fails while the packages listed in `package.json` are not installed. Results recorded by an older version have no digest, so run `task complete` again.
 
 An added dependency is rejected when nobody gave a reason. With only the agent's reason the verdict is `insufficient_evidence`, because the decision is yours. It passes when the contract allows it with `--allow-dependency`. AgentShield compares the entries of `package.json`, including overrides and a known name that now points to another source. For other manifests it recognises, such as `requirements.txt` or `Cargo.toml`, it reports every change under the file's path. It does not inspect lockfiles, so review a change to one yourself.
 

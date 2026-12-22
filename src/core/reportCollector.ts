@@ -10,6 +10,7 @@ import { buildReport, CommandRun, DecisionReport, MeasuredChange, ReportEvidence
 import { checkRegression, regressionChecks, regressionDecisions } from "./regression";
 import { landedWorkChecks } from "./landedWork";
 import { withIgnoredFiles } from "./ignoredFiles";
+import { lacksPackages } from "./packages";
 import { matchesAnyPath } from "./pathMatcher";
 import { isContractEdited, listTasks } from "./tasks";
 import { isCheckPassing, isRiskAllowed, levelFromScore, scoreChangedFiles } from "./risk";
@@ -23,6 +24,8 @@ export interface DeliveredCode {
   contentDigest: string | undefined;
   /** When a protected file that git ignores last changed. The digest does not cover those files. */
   ignoredChangedAt?: number;
+  /** The commands ran without the project's packages, so a failure does not show that the code is wrong. */
+  packagesMissing?: boolean;
 }
 
 function latestRun(task: AgentTask, command: string): CommandEvidence | undefined {
@@ -67,6 +70,12 @@ export function commandEvidence(task: AgentTask, command: string, delivered?: De
   const problem = delivered && mismatch(latest, delivered);
   if (problem) {
     return missing(problem);
+  }
+  if (status === "refuted" && delivered?.packagesMissing) {
+    return missing(
+      `"${command}" exited ${latest.exitCode} at ${latest.ranAt}, but this project's packages are not installed. The failure may come from that alone.`,
+      "Install this project's packages, for example with npm ci, then run this report again. Until then, a failed command does not show that the agent's work is wrong."
+    );
   }
   return {
     status: status === "verified" ? "passed" : "failed",
@@ -295,6 +304,8 @@ export async function createReport(
   }
   const delivered: DeliveredCode = {
     contentDigest: change?.contentDigest,
+    // Looked up after the run, because a command may install the packages itself.
+    packagesMissing: run && await lacksPackages(root),
     ignoredChangedAt: change && await lastChangeTime(root, change.files.filter((file) => file.ignoredByGit))
   };
   const items = (texts: string[], evidence: (text: string) => ReportEvidence): ReportItem[] =>

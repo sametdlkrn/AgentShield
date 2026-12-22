@@ -9,8 +9,8 @@ import { AgentShieldConfig, ChangedFile } from "../core/types";
 import { getGitChanges, revertToHead } from "./gitClient";
 import { withHonestGit } from "./workingTree";
 
-// Starting git is several times slower on Windows.
-vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+// These tests start many processes, which can be very slow on Windows. The limit only ends a test that hangs.
+vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
 
 const config: AgentShieldConfig = { protectedPaths: [], ignorePaths: [], allowedRiskLevel: "CRITICAL" };
 
