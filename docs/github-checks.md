@@ -1,11 +1,12 @@
 # Checking every pull request on GitHub
 
-Two workflows check each pull request with the AgentShield version on the default branch, not the one in the pull request:
+Three workflows check each pull request with the AgentShield version on the default branch, not the one in the pull request:
 
 | Check | What it does | Can the pull request change it? |
 | --- | --- | --- |
 | AgentShield scope | Runs `check --approved --target`. Only reads the pull request. | No. GitHub takes the workflow from the default branch. |
 | AgentShield report | Runs `report --approved --target`, and with it the acceptance commands. | Yes. It runs code from the pull request. Rely on it only when the scope check passes too. |
+| AgentShield premerge | Runs `premerge`: tries the pull request together with each other open branch that has a line in `AGENTSHIELD_APPROVALS`. | Yes, like the report check. |
 
 ## One-time setup
 
@@ -13,6 +14,16 @@ Two workflows check each pull request with the AgentShield version on the defaul
 2. Allow the scope check to start. GitHub blocks its trigger, `pull_request_target`, in public repositories unless a policy allows it. Open **Settings > Actions > Policies** and create a policy: enforcement **Active**, target workflow `.github/workflows/agentshield-scope.yml`, restrict events to `pull_request_target`.
 3. Make the checks mandatory. After both have run once, open **Settings > Rules > Rulesets** and create a branch ruleset for the default branch: **Active**, require a pull request, require the status checks `AgentShield scope` and `AgentShield report`, block force pushes. Without this step a failed check is only a warning.
 4. In the same ruleset, under the required status checks, turn on **Require branches to be up to date before merging**. Otherwise a pull request whose checks passed on an older default branch can still be merged, although nothing tested it together with what was merged since.
+
+Do not make `AgentShield premerge` mandatory. When two pull requests break each other, it fails on both, and a mandatory check would block both. Leave it as a visible warning: decide which one goes first and merge it. The other one must then be brought up to date, and there the mandatory report check runs the merged task's commands again.
+
+## What the premerge check tells you
+
+- **Red:** this pull request and another open branch break each other. The summary of the run names the branch and the command.
+- **Green with a warning:** nothing broke, but something could not be shown. Often the other branch is not finished.
+- **Green:** the tests of both tasks pass on the merged code, for every other open branch with a line. The summary names open branches without a line, which were not tried.
+
+It runs when a pull request is opened or gets new commits, and tests the other branches as they are then. A result on an older pull request is not renewed when a newer one appears, so look at the newest run of either one. Each other branch takes about as long as its task's commands plus those of this one.
 
 ## For each task
 
@@ -23,7 +34,7 @@ Two workflows check each pull request with the AgentShield version on the defaul
    feature/login 7KQ2-9XWM-4T8C-P13N
    ```
 
-   A branch with several tasks gets one line for each. Remove the lines after the merge.
+   A branch with several tasks gets one line for each. Keep the lines of other open branches: the premerge check knows them only from here. Remove a line after its branch is merged.
 3. When the work is done, run `agentshield task complete` with the claims, and commit `AGENT_TASKS.md` with the change.
 
 If you decide to allow something the contract did not, create a new task with `agentshield task create --replaces <approval code>` and the wider options, run `task complete` for it, and commit `AGENT_TASKS.md`. Then put the new code in the variable in place of the old one and run the checks again.
@@ -40,9 +51,9 @@ git commit --no-edit
 git push
 ```
 
-The approval code stays the same. Both checks run again on the combined code. They measure only what this branch adds to the default branch, and the report also runs the commands of the tasks that were merged in the meantime. To test open branches together before merging the first one, use `agentshield combine`.
+The approval code stays the same. Both checks run again on the combined code. They measure only what this branch adds to the default branch, and the report also runs the commands of the tasks that were merged in the meantime. The premerge check tests open branches together before the first one is merged. To do it on your computer, use `agentshield premerge` or `agentshield combine`.
 
-A branch without a line fails both checks, and so does a pull request from a fork.
+A branch without a line fails all three checks, and so does a pull request from a fork.
 
 ## What this does not cover
 
@@ -54,4 +65,4 @@ A branch without a line fails both checks, and so does a pull request from a for
 
 ## In another repository
 
-Copy the two workflows and `.github/scripts/approval-codes.sh`. In each step that gets AgentShield, set `repository: sametdlkrn/AgentShield` and a full commit SHA as `ref`, and get the script from your own default branch.
+Copy the three workflows and `.github/scripts/approval-codes.sh`. In each step that gets AgentShield, set `repository: sametdlkrn/AgentShield` and a full commit SHA as `ref`, and get the script from your own default branch.

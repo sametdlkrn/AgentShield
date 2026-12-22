@@ -5,6 +5,7 @@ import { resolveRef } from "../git/gitClient";
 import { mergeCommits } from "../git/merge";
 import { withHonestGit } from "../git/workingTree";
 import { lostBehaviorTests, mayHoldTests } from "./landedWork";
+import { comparePackages, isPackageJson, OTHER_MANIFESTS } from "./dependencies";
 import { TASKS_FILE } from "./ownFiles";
 import { matchesAnyPath } from "./pathMatcher";
 import { CheckStatus, decideVerdict, inline } from "./report";
@@ -28,8 +29,14 @@ export interface Combination {
   notes: string[];
 }
 
+export interface NamedRef {
+  /** How the result calls the branch. */
+  name: string;
+  ref: string;
+}
+
 export interface CombineOptions {
-  branches: string[];
+  branches: (string | NamedRef)[];
   into: string;
   approvals: string[];
 }
@@ -37,12 +44,12 @@ export interface CombineOptions {
 const quote = (items: string[]) => items.map((item) => `"${item}"`).join(", ");
 
 export async function combineBranches(root: string, options: CombineOptions): Promise<Combination> {
-  const names = [...new Set(options.branches)];
+  const branches = new Map(options.branches.map((item) => (typeof item === "string" ? [item, item] : [item.name, item.ref])));
   const prefix = (await simpleGit(root).raw(["rev-parse", "--show-prefix"])).replace(/\r?\n$/, "");
   return withHonestGit(root, async (git, _ordinary, topLevel) => {
     const trial = new CombinationTrial(git, topLevel, prefix, options.into, await resolveRef(git, options.into));
     try {
-      return await trial.run(names, options.approvals);
+      return await trial.run(branches, options.approvals);
     } finally {
       await trial.close();
     }
@@ -52,10 +59,10 @@ export async function combineBranches(root: string, options: CombineOptions): Pr
 class CombinationTrial extends Trial {
   private commands: string[] = [];
 
-  async run(names: string[], approvals: string[]): Promise<Combination> {
+  async run(branches: Map<string, string>, approvals: string[]): Promise<Combination> {
     await this.prepare();
-    for (const name of names) {
-      this.sides.push(await this.readSide(name));
+    for (const [name, ref] of branches) {
+      this.sides.push(await this.readSide(name, ref));
     }
     await this.matchApprovals(approvals);
     await this.noteUncommittedWork();
@@ -99,7 +106,7 @@ class CombinationTrial extends Trial {
     const before: Side[] = [];
     for (const side of this.sides) {
       if (side.conflicts.length) {
-        this.add("failed", `${side.name} merges into ${this.into}`, `Git cannot merge ${side.conflicts.join(", ")}, even without the other branches.`);
+        this.add("failed", `${side.name} merges into ${this.into}`, `Git cannot merge ${side.conflicts.join(", ")}, even without the other branches.`, side.name);
         continue;
       }
       if (merged) {
@@ -156,6 +163,16 @@ class CombinationTrial extends Trial {
         return { status: "missing", detail: "It failed once and passed once on the combined code, so the result is not reliable." };
       }
       const others = this.sides.filter((other) => other !== side);
+      const otherPackages: string[] = [];
+      for (const other of others) {
+        if (await this.changesPackages(other)) otherPackages.push(other.name);
+      }
+      if (otherPackages.length) {
+        return {
+          status: "missing",
+          detail: `It passes with ${side.name} alone and fails, twice, on the combined code. But ${otherPackages.join(", ")} changes dependencies, and the temporary copy has only the packages installed here, so a missing package may be the only reason.`
+        };
+      }
       const culprits: string[] = [];
       if (passes(await this.firstRun({ commit: this.target, title: `${this.into} alone` }, this.commands), command)) {
         for (const other of others) {
@@ -225,6 +242,20 @@ class CombinationTrial extends Trial {
       return { status: "missing", detail: open.length ? `See the result of ${quote(open)}.` : "The task has no command that runs its test." };
     }
     return { status: "passed", detail: `Its test is still there, and ${quote(commands)} passes on the combined code.` };
+  }
+
+  /** Whether a branch needs packages that the project folder may not have. */
+  private async changesPackages(side: Side): Promise<boolean> {
+    for (const file of side.files) {
+      if (OTHER_MANIFESTS.test(file)) return true;
+      if (!isPackageJson(file)) continue;
+      try {
+        if (comparePackages(await this.read(this.target, file), await this.read(side.alone, file)).changed.length) return true;
+      } catch {
+        return true;
+      }
+    }
+    return false;
   }
 
   private async readChanges(merged: string): Promise<FileChange[]> {

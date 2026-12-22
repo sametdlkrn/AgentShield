@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `premerge <branch> --into <ref> --approvals <file>` and the GitHub check `AgentShield premerge`: each pull request is tried together with every other open branch that has an approved task, before either is merged. A problem that another branch has by itself does not fail the check.
+- `combine` no longer reports a certain conflict when the other branch changes dependencies, because the temporary copy may only lack a package.
 - Added `undo-plan <taskId> --from <ref>`: tries in a temporary copy whether one task can be undone, runs the acceptance commands of the remaining tasks and of open branches (`--with`), and prints the commands for the undo. It says when the work cannot be separated and changes nothing itself.
 - Added `combine <branches...> --into <ref>`: merges branches in a temporary copy, runs the acceptance commands of their approved tasks on the result, and separates conflicts that were shown from places that only look related.
 - `check` and `report` accept `--target <ref>`. Work the branch took in from the target no longer counts as part of its change. `report` then also requires that the branch is up to date and that tasks merged in the meantime still pass.

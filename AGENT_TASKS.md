@@ -168,4 +168,35 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/git/history.ts
   - src/git/merge.ts
 
+### TASK-20261222150447
+- Agent: claude
+- Status: completed
+- Scope: Check before merging
+- Summary: 
+- Base Commit: 83a4df469d5c1e1a742a0a49a4b1f71402bcee4d
+- Contract Digest: sha256:3d211260f2809b535a6effd88dbf5de05fd99532caab06152fefef4ecb970d79
+- Ignored Files Digest: none
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 2: Existing tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-22T15:05:37.725Z on sha256:bc2e01a617d2d98a627ad97a1c2c911db0332dc93e3a30a8edb579dabda5fbc3: npm run build
+  - 2: exit 0 at 2026-12-22T15:10:35.415Z on sha256:bc2e01a617d2d98a627ad97a1c2c911db0332dc93e3a30a8edb579dabda5fbc3: npm test
+- Allowed Files:
+  - .github/workflows/agentshield-premerge.yml
+  - CHANGELOG.md
+  - README.md
+  - docs/github-checks.md
+  - src/cli/combine.test.ts
+  - src/cli/index.ts
+  - src/core/combination.ts
+  - src/core/premerge.ts
+  - src/core/trial.ts
+
 <!-- AGENTSHIELD_TASKS_END -->

@@ -16,6 +16,8 @@ export interface TrialCheck {
   title: string;
   status: CheckStatus;
   detail: string;
+  /** Branch or approval code that causes this by itself, whatever it is merged with. */
+  cause?: string;
 }
 
 export interface TrialBranch {
@@ -76,8 +78,8 @@ export class Trial {
     this.settings = await plainMergeSettings(this.git);
   }
 
-  protected add(status: CheckStatus, title: string, detail: string): void {
-    this.checks.push({ title, status, detail });
+  protected add(status: CheckStatus, title: string, detail: string, cause?: string): void {
+    this.checks.push({ title, status, detail, ...(cause === undefined ? {} : { cause }) });
   }
 
   /** AgentShield's own files are left out: task resolve settles them, and they hold no code. */
@@ -96,8 +98,8 @@ export class Trial {
     return output.split("\0").filter(Boolean).map((file) => path.posix.relative(this.prefix, file)).filter((file) => !ownFiles.includes(file));
   }
 
-  protected async readSide(name: string): Promise<Side> {
-    const commit = await resolveRef(this.git, name);
+  protected async readSide(name: string, ref = name): Promise<Side> {
+    const commit = await resolveRef(this.git, ref);
     if (await this.git(["merge-base", "--is-ancestor", commit, this.target]).then(() => true, () => false)) {
       throw new Error(`${name} has no commit that ${this.into} lacks, so there is nothing to check.`);
     }
@@ -123,12 +125,12 @@ export class Trial {
       }
       side.tasks = side.approved.map((task) => task.id);
       if (!side.approved.length) {
-        this.add("missing", `Commands of ${side.name} are known`, "No approval code matches a task on this branch, so nothing shows what it must keep.");
+        this.add("missing", `Commands of ${side.name} are known`, "No approval code matches a task on this branch, so nothing shows what it must keep.", side.name);
       }
     }
     for (const code of unmatched) {
       this.add("failed", `Approval code ${code} matches a task`,
-        "No branch holds that task as you approved it. Commit AGENT_TASKS.md, or check whether the record or agentshield.config.json changed.");
+        "No branch holds that task as you approved it. Commit AGENT_TASKS.md, or check whether the record or agentshield.config.json changed.", code);
     }
   }
 

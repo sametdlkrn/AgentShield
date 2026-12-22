@@ -130,6 +130,7 @@ agentshield check --fail-on-risk
 agentshield explain
 agentshield report <taskId>
 agentshield combine <branches...> --into <branch>
+agentshield premerge <branch> --into <branch> --approvals <file>
 agentshield undo-plan <taskId> --from <branch>
 agentshield revert-unrelated
 agentshield doctor
@@ -285,11 +286,25 @@ It merges the committed work into a temporary copy and runs the acceptance comma
 | Result | Meaning |
 | --- | --- |
 | Certain, `CONFLICT`, exit code `2` | Git cannot merge the branches. A command passes with its own branch alone and fails twice on the combined code. One branch removes or skips a test linked to another task's behavior. |
-| Not shown, `INSUFFICIENT EVIDENCE`, exit code `1` | A branch has no approved task, a behavior has no linked test, a command fails on its own branch too, or there is uncommitted work. |
+| Not shown, `INSUFFICIENT EVIDENCE`, exit code `1` | A branch has no approved task, a behavior has no linked test, a command fails on its own branch too, or there is uncommitted work. Another branch changes dependencies, which the copy may lack. |
 | Suspected, listed for you | Two branches changed different places in one file, or one uses a JavaScript or TypeScript file that another changed. This does not affect the verdict. |
 | `COMPATIBLE`, exit code `0` | Every command passes on the combined code. |
 
 `COMPATIBLE` covers only what the commands test, and does not replace the report of each task. Needs Git 2.38 or newer. The limits of [temporary copies](#existing-behavior) apply here too.
+
+### Before every merge
+
+`premerge` finds the other open branches itself and tries yours with each of them, one pair at a time:
+
+```bash
+agentshield premerge feature/login --into origin/main --approvals approvals.txt
+```
+
+`approvals.txt` has the lines of the `AGENTSHIELD_APPROVALS` variable, `<branch> <approval code>`. The branches are looked up where the target is: with `origin/main`, the pushed ones. Merged and deleted branches are skipped, and open branches without a line are named as not checked.
+
+For example, one agent changes what a session holds while another renews the login screen that reads it. Both pass their own tests, and git merges them. `premerge` runs both tasks' tests on the merged code and shows the failure. It sees only what a test of one of the tasks covers.
+
+Exit code `2` means that the pair itself breaks. `1` means that something could not be shown, for example because the other branch is unfinished or cannot be merged on its own. Three branches that break only together are not found until one of them is merged. On GitHub this runs for [every pull request](docs/github-checks.md).
 
 ### After the first branch is merged
 

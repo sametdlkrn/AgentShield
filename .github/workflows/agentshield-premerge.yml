@@ -1,0 +1,75 @@
+name: AgentShield premerge
+
+# Tries this pull request together with each other open branch that has an approved task, before either is merged.
+# Runs code from all of them, so it uses pull_request, with no write access or secrets. Do not make it a required
+# check: two pull requests that break each other would then both be blocked.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  premerge:
+    name: AgentShield premerge
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NO_COLOR: "1"
+    steps:
+      - name: Get AgentShield from the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Build AgentShield
+        working-directory: trusted
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Get the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the project
+        working-directory: pr
+        run: npm ci
+
+      - name: Try it with the other open branches
+        env:
+          APPROVALS: ${{ vars.AGENTSHIELD_APPROVALS }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          TARGET: refs/remotes/origin/${{ github.event.repository.default_branch }}
+        run: |
+          # A pull request can bring this file before the default branch has an AgentShield that knows premerge.
+          if ! node trusted/dist/cli.js --help | grep -q '^  premerge '; then
+            echo "::notice::The AgentShield on the default branch has no premerge check yet."
+            exit 0
+          fi
+          printf '%s\n' "$APPROVALS" > "$RUNNER_TEMP/approvals.txt"
+          # The approval settings are not passed on to the acceptance commands.
+          unset APPROVALS
+          result=0
+          node trusted/dist/cli.js -C pr premerge "$BRANCH" --into "$TARGET" --approvals "$RUNNER_TEMP/approvals.txt" \
+            < /dev/null > "$RUNNER_TEMP/premerge.md" || result=$?
+          cat "$RUNNER_TEMP/premerge.md" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Missing evidence, often from an unfinished other branch, must not fail this pull request. No result at all must.
+          if [ "$result" = 1 ] && [ -s "$RUNNER_TEMP/premerge.md" ]; then
+            echo "::warning::Not everything could be tested with the other open branches. See the summary of this run."
+            exit 0
+          fi
+          exit "$result"
+        shell: bash
