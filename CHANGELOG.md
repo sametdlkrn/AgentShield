@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A dependency that the task allows with `--allow-dependency` no longer adds risk. Before, `package.json` and a lockfile together were always above the default limit. This holds only when `package.json` has no other change and the package comes from the registry. The report asks you to look at the lockfile.
+
 ## 0.2.0
 
 - The package for `npm install -g` is attached to the GitHub release and holds the compiled program. `npm install -g github:...` does not work with npm 10 and 11.
