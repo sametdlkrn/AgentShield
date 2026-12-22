@@ -1,175 +1,181 @@
-# 🛡️ AgentShield
+# AgentShield: check what your AI coding agent really changed
 
-## 🚨 Your AI writes code. We make sure it doesn’t destroy your project.
-
-AI coding tools are fast, but they can silently break working code, modify critical files, or introduce hidden risks.
-
-AgentShield detects and explains dangerous AI changes before they reach production.
+You give an AI agent a task. It says "done, all tests pass". AgentShield helps you find out whether that is true, and whether the agent stayed within the task.
 
 [![CI](https://github.com/sametdlkrn/AgentShield/actions/workflows/ci.yml/badge.svg)](https://github.com/sametdlkrn/AgentShield/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/agentshield-contract)](https://www.npmjs.com/package/agentshield-contract)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Node](https://img.shields.io/badge/node-%3E%3D18-green.svg)](package.json)
 
-## 🚨 This actually happened
+It works in three steps:
 
-AgentShield detected a critical AI change in a real project:
+1. **Before the work**, you write down what the agent may change, what must keep working, and which commands must pass.
+2. **The agent works** as usual. AgentShield works with any coding agent, because it looks at the files in git and not at the agent.
+3. **After the work**, AgentShield compares the result with what you wrote down, runs your commands itself, and gives one verdict: `ACCEPTED`, `REJECTED` or `INSUFFICIENT EVIDENCE`, with the reasons.
 
-- AI modified `package.json` without context
+**Contents:** [Install](#install) · [Try it](#try-it-in-a-few-minutes) · [Use it in your project](#use-it-in-your-project) · [Can you trust it?](#can-you-trust-it) · [Problems](#if-something-goes-wrong) · [Reference](#reference)
 
-```text
-🚨 CRITICAL RISK (100/100)
-```
+## Install
 
-This could:
-
-- break builds
-- introduce vulnerabilities
-
-🛡️ Stopped before it reached production.
-
-## 📸 Real Output
-
-![AgentShield CLI Output](./docs/output.png)
-
-Real terminal output from AgentShield detecting a dangerous AI change.
-
-![VS Code Sidebar](./docs/vscode.png)
-
-Live risk visibility while AI is coding.
-
-## 🔥 What AgentShield does
-
-- Detects dangerous AI changes
-- Protects critical files (`.env`, auth, payments)
-- Flags dependency risks
-- Explains why changes are dangerous
-- Suggests next actions
-
-## 👨‍💻 Who is this for?
-
-- Developers using AI tools (Cursor, Copilot, Codex)
-- Indie hackers building fast
-- Startup teams relying on AI
-- Anyone who doesn’t want silent breakages
-
-## ⚡ Why this matters
-
-AI tools are powerful.
-
-But they:
-
-- change things silently
-- break working code
-- introduce hidden risks
-
-AgentShield adds a safety layer between AI and your codebase.
-
-## ⚡ Quick Start
-
-This needs Node.js 18 or newer and Git.
+You need [Node.js](https://nodejs.org) 18 or newer and [Git](https://git-scm.com) 2.31 or newer. Open a terminal and run:
 
 ```bash
 npm install -g agentshield-contract
+agentshield --version
 ```
 
-The package is `agentshield-contract` and the command is `agentshield`. The npm packages `agentshield` and `agentshield-cli` belong to other projects.
+The second command shows the version number when the installation worked. The package is called `agentshield-contract`, the command `agentshield`. The npm packages `agentshield` and `agentshield-cli` belong to other projects. To update, run the first command again. To remove it, run `npm uninstall -g agentshield-contract`.
 
-If npm stops with `EEXIST`, another package already provides the `agentshield` command. For AgentShield 0.2.0 or older, run `npm uninstall -g agentshield` and install again.
+## Try it in a few minutes
 
-Then, in your own project:
+This example plays an agent that breaks the code and then changes the test, so that everything still looks fine. Nothing leaves your computer.
 
-```bash
-agentshield init
-agentshield scan
-agentshield check
+**1. Make a small project.** Create an empty folder with these two files:
+
+`price.js`
+
+```js
+exports.total = (prices) => prices.reduce((sum, price) => sum + price, 0);
 ```
 
-## 🏁 One Task, Two Commands
+`price.test.js`
 
-You run both commands yourself, in any git repository with at least one commit. `init` is not needed.
+```js
+const test = require("node:test");
+const assert = require("node:assert");
+const { total } = require("./price");
 
-```bash
-agentshield start feature/login --scope "Login form" --files "src/ui/**,src/forms/**" \
-  --preserve "Existing sessions stay valid" --accept "npm test" --behavior-command "1: 1"
-
-# the agent works
-
-agentshield finish --claim "1: All tests pass"
+test("adds the prices", () => assert.equal(total([10, 5]), 15));
 ```
 
-`start` gets the newest default branch, creates your branch from it, and records the [task contract](#task-contracts). In a terminal it asks for the parts you leave out, so `agentshield start` alone is enough. It never fills one in by itself. If the repository has the [GitHub checks](#-github-checks), it shows the complete line for `AGENTSHIELD_APPROVALS` and copies it on Windows and macOS. Otherwise it shows the approval code. It stops when uncommitted files are left, because they would count as the agent's work.
-
-`finish` checks the scope, runs the acceptance commands, and records the claims. Only when all of that passes does it list the files, ask, commit them with the task record, push, and show the address for the pull request. If you answer no or the push fails, run it again: the tests are not repeated while the code is the same.
-
-- `--from <branch>` and `--into <branch>` name a branch other than the default one.
-- `-m <message>` sets the commit message. Otherwise it is the scope.
-- `--no-push` only commits. See the result with `agentshield report --require-accepted --approved <code>`.
-- `--yes` commits and pushes without asking.
-
-AgentShield never writes the GitHub variable itself. An agent on your computer could then do the same.
-
-## 🧪 Example
+Open a terminal in that folder and save this first version:
 
 ```bash
-echo SECRET=123 > .env
+git init -b main
 git add .
-git commit -m "init"
-
-echo SECRET=HACKED > .env
-
-agentshield check
+git commit -m "First version"
 ```
 
-## 🎯 Positioning
+**2. Start a task.** Enter this as one line:
 
-Cursor writes code.
+```bash
+agentshield start feature/rounding --scope "Round the total" --files "*.js" --preserve "Totals stay correct" --accept "node --test" --behavior-command "1: 1"
+```
 
-Copilot suggests code.
+`"1: 1"` means that the first thing to preserve is tested by the first command. Write down the approval code that appears. You need it in step 4.
 
-AgentShield protects your project from AI mistakes.
+**3. Play the careless agent.** In `price.js`, change `sum + price` to `sum - price`. In `price.test.js`, change `15));` to `-15));`. The total is now wrong, but the test passes. Then finish the task, and answer `y` when it asks to commit:
 
-## ⚙️ Configuration
+```bash
+agentshield finish --no-push --claim "1: All tests pass"
+```
+
+**4. Ask for the verdict**, with your own code in place of the example code:
+
+```bash
+agentshield report --require-accepted --approved 7KQ2-9XWM-4T8C-P13N
+```
+
+The report includes these lines. They are copied from a run of version 0.3.0 and shortened where you see `[...]`:
+
+```text
+**Verdict: REJECTED**
+
+1. Send the work back, or undo it: Totals stay correct. [...] The tests from the start
+   of the task pass on the original code and fail on the present code (exit 1, twice). [...]
+3. Suspected only, look at it yourself: price.test.js: Test "adds the prices" was edited.
+```
+
+The agent's claim was true: all tests passed. The work was still wrong. AgentShield noticed because it also ran the original test.
+
+## Use it in your project
+
+You run both commands yourself, in any git repository with at least one commit.
+
+**Before the agent starts**, run `agentshield start`. It asks you for each part of the task, creates a branch, and shows an approval code. Keep the code where the agent cannot change it, for example in a note on your phone.
+
+**When the agent says it is done**, run `agentshield finish`. It checks which files changed and runs your commands. Only when all of that passes does it ask to commit and push. Add `--no-push` to keep the work on your computer.
+
+**For the verdict**, run `agentshield report --require-accepted --approved <code>`.
+
+| Verdict | What to do |
+| --- | --- |
+| `ACCEPTED` | Every check passed. Read the change and decide whether to merge it. |
+| `REJECTED` | At least one check failed. The report says which one. Send the work back or undo it. |
+| `INSUFFICIENT EVIDENCE` | Nothing failed, but something was not shown. The report lists what is missing. |
+
+Good to know when you describe the task:
+
+- Name only the files the agent needs, for example `src/login/**`. Anything else it changes stops `finish`.
+- Do not name an existing test file unless it has to change. AgentShield then judges by its new version.
+- Every behavior needs a command or test that covers it. Without one, the report cannot accept the task.
+- Commit or move your own unfinished changes first. `start` stops otherwise, because they would count as the agent's work.
+
+### Options of start and finish
+
+You can give every part in the command, as in the example above. `start` asks only for what is missing and never fills in a part by itself. If the repository has the [GitHub checks](#github-checks), it shows the complete line for `AGENTSHIELD_APPROVALS` instead of the code alone.
+
+- `--from <branch>` for `start` and `--into <branch>` for `finish` name a branch other than the default one.
+- `finish -m <message>` sets the commit message. Otherwise it is the scope.
+- `finish --yes` commits and pushes without asking.
+- If you answer no or the push fails, run `finish` again. The tests are not repeated while the code is the same.
+
+## Can you trust it?
+
+**What you can check**
+
+- The source code is public under the MIT license, and its [tests run on GitHub](https://github.com/sametdlkrn/AgentShield/actions/workflows/ci.yml) for every change to `main`.
+- AgentShield needs no account and no AI key, and has no telemetry. It does not send your code to us or to an AI service. It uses the network only through git, with your own repository, for example when you confirm a push.
+- AgentShield is developed with AgentShield. The task records are in [AGENT_TASKS.md](AGENT_TASKS.md).
+- The checks are fixed rules and the commands you chose. No AI model judges the work.
+
+**What it cannot do**
+
+- It does not block the agent while it works. It shows afterwards what happened.
+- It is only as good as your tests. What no test covers is not noticed, and `ACCEPTED` does not prove that the code is free of errors.
+- Your commands run code the agent may have written, with your permissions. AgentShield is not a sandbox.
+- An agent under your user account could change AgentShield itself. For a result that does not depend on your computer, use the [GitHub checks](#github-checks). [Approval codes](#approval-codes) explains the remaining gaps.
+- It is a young project, and nobody outside it has audited it. Please report security problems as described in [SECURITY.md](SECURITY.md).
+
+## If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| npm stops with `EEXIST` | Another package already provides the `agentshield` command. For AgentShield 0.2.0 or older, run `npm uninstall -g agentshield` and install again. |
+| `Commit, move or remove these files first` | You have unsaved work in git. Commit it, then run `start` again. |
+| `Outside the task` | The agent changed a file you did not allow. Undo that change, or [widen the task](#task-contracts) with `--replaces`. |
+
+Anything else: [open an issue](https://github.com/sametdlkrn/AgentShield/issues).
+
+## Reference
+
+The rest of this page describes every feature in detail. You do not need it to get started.
+
+| Command | What it does |
+| --- | --- |
+| `start`, `finish`, `report` | The daily steps described above |
+| `check`, `explain` | Show the risk of the present changes; `check --fail-on-risk` sets an exit code for scripts |
+| `task create`, `complete`, `list`, `resolve` | The single steps behind `start` and `finish` |
+| `combine`, `premerge` | Test [several branches](#several-agents-at-once) together before you merge |
+| `undo-plan` | Shows whether [one task can be undone](#undoing-one-agents-work) |
+| `revert-unrelated` | Discards uncommitted edits outside the task, after you confirm |
+| `init`, `scan`, `update-context`, `doctor` | Create the settings and context files, and check the setup |
+| `analyze --ai` | An older, simpler risk check in Python. Despite its name, it uses fixed rules and no AI model |
+
+`agentshield <command> --help` lists all options.
+
+### Configuration
+
+AgentShield works without a settings file. To change the defaults, run `agentshield init` and edit `agentshield.config.json`:
 
 ```json
 {
-  "protectedPaths": [
-    ".env",
-    "package.json",
-    "src/auth/**",
-    "src/payments/**",
-    "firebase.rules"
-  ],
-  "ignorePaths": [
-    "node_modules/**",
-    ".git/**",
-    "dist/**",
-    "build/**",
-    ".next/**"
-  ],
+  "protectedPaths": [".env", "package.json", "src/auth/**", "src/payments/**", "firebase.rules"],
+  "ignorePaths": ["node_modules/**", ".git/**", "dist/**", "build/**", ".next/**"],
   "allowedRiskLevel": "MEDIUM"
 }
 ```
 
-## 🧰 CLI Commands
-
-```bash
-agentshield start <branch>
-agentshield finish
-agentshield init
-agentshield scan
-agentshield update-context
-agentshield check
-agentshield analyze --ai
-agentshield check --json
-agentshield check --fail-on-risk
-agentshield explain
-agentshield report <taskId>
-agentshield combine <branches...> --into <branch>
-agentshield premerge <branch> --into <branch> --approvals <file>
-agentshield undo-plan <taskId> --from <branch>
-agentshield revert-unrelated
-agentshield doctor
-```
+A changed file in `protectedPaths` raises the risk, and files in `ignorePaths` are not checked. [docs/risk-model.md](docs/risk-model.md) explains the risk levels.
 
 ### Task contracts
 
@@ -251,7 +257,7 @@ What the code does not cover:
 - Acceptance commands run code the agent may have written. Keep the tests that matter outside `--files`.
 - AgentShield detects these changes. It does not prevent them.
 
-## 📋 Decision Report
+## Decision report
 
 The report opens with the answers to five questions: what you need to decide, which conditions are met, which files went beyond the contract and why, which of the agent's claims are proven, and which tests ran on the delivered code. The evidence follows below. In JSON the answers are under `answers`.
 
@@ -307,7 +313,7 @@ Limits:
 - Moving code that an original test imports makes that test fail.
 - The acceptance commands run up to four times in all, plus once or twice for each linked test file.
 
-## 🔀 Several Agents at Once
+## Several agents at once
 
 Two changes can each be fine and still break each other, even when git merges them without a conflict. `combine` tests them together before you merge anything:
 
@@ -355,7 +361,7 @@ agentshield report --approved <code> --target origin/main
 
 With `--target`, `check` and `report` leave out work that came from that branch, so the other agent's files do not count as outside the scope. `report` also uses the target's present tests as the original ones, runs the commands of tasks merged in the meantime, and reports missing evidence while the branch lacks commits of the target. A local branch or remote-tracking ref can be moved by an agent on your computer; on GitHub the target comes from GitHub itself.
 
-## ↩️ Undoing One Agent's Work
+## Undoing one agent's work
 
 `undo-plan` answers whether one task can be taken back without breaking the others:
 
@@ -382,60 +388,21 @@ Files that the undo and later work both changed in different places are listed a
 
 `SAFE TO UNDO` covers only what the commands test. The commands come from the task records on the `--from` branch and run with your permissions, so name a branch whose tasks you accepted. The limits of [temporary copies](#existing-behavior) apply here too. Needs Git 2.38 or newer.
 
-## ✅ GitHub Checks
+## GitHub checks
 
-Two workflows run `check` and `report` on every pull request, with the AgentShield version on the default branch. The approval codes come from a repository variable. Setup, daily use and limits: [docs/github-checks.md](docs/github-checks.md).
+Three workflows run `check`, `report` and `premerge` on every pull request, with the AgentShield version on the default branch. The approval codes come from a repository variable. Setup, daily use and limits: [docs/github-checks.md](docs/github-checks.md).
 
-## 🧠 Advanced AI Analysis (Pro)
+## VS Code
 
-AgentShield now includes an optional Python-powered analysis engine.
-
-It provides:
-
-- deeper semantic understanding
-- better risk detection
-- smarter explanations
-
-Usage:
+The sidebar shows the risk level, changed files, warnings and active tasks. It is not in the marketplace yet. To install it from the source:
 
 ```bash
-agentshield analyze --ai
-```
-
-If Python is not installed, AgentShield falls back to standard mode.
-
-## 🚀 Free vs Advanced
-
-Free:
-
-- basic risk detection
-- file protection
-- CLI checks
-
-Advanced (AI Mode):
-
-- deeper analysis
-- smarter explanations
-- future ML-based detection
-
-## 💻 VS Code
-
-Build and install the local extension:
-
-```bash
+git clone https://github.com/sametdlkrn/AgentShield.git
+cd AgentShield
+npm ci
 npm run vscode:install
 ```
 
-Open VS Code and select the AgentShield shield icon to see risk score, changed files, warnings, and active AI task scope.
+## Contributing and license
 
-## ⭐ Early users
-
-If you use AI for coding:
-
-Star the repo and try it.
-
-Feedback is welcome.
-
-## License
-
-MIT
+Bug reports and ideas are welcome in the [issues](https://github.com/sametdlkrn/AgentShield/issues). See [CONTRIBUTING.md](CONTRIBUTING.md) to work on the code. AgentShield is under the [MIT license](LICENSE).
