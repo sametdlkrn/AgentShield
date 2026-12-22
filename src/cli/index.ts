@@ -18,6 +18,8 @@ import { checkChanges, failOnRiskExitCode, isCheckPassing, isVerified } from "..
 import { resolveTaskConflict } from "../core/taskMerge";
 import { detectTaskOverlaps, ensureTasksFile, createTask, listTasks, verifyAndCompleteTask } from "../core/tasks";
 import { BehaviorTest } from "../core/types";
+import { planUndo } from "../core/undoPlan";
+import { renderUndoPlan, undoExitCode } from "../core/undoReport";
 import { getGitChanges, revertToHead } from "../git/gitClient";
 import { normalizeRoot } from "../utils/paths";
 import {
@@ -339,7 +341,7 @@ program
 
 program
   .command("revert-unrelated")
-  .description("Suggest and optionally revert files outside active task scope")
+  .description("Suggest and optionally discard uncommitted edits outside active task scope; for committed work use undo-plan")
   .action(() => run(async () => revertUnrelated(normalizeRoot(program.opts().cwd))));
 
 const task = program.command("task").description("Manage AgentShield task locks");
@@ -413,7 +415,7 @@ task
   .description("Settle a merge conflict in AGENT_TASKS.md by keeping the task records of both branches")
   .action(() => run(async () => {
     await resolveTaskConflict(normalizeRoot(program.opts().cwd));
-    console.log("AGENT_TASKS.md holds the records of both branches and is staged. Resolve any other conflict, then commit the merge.");
+    console.log("AGENT_TASKS.md holds the records of both branches and is staged. Resolve any other conflict, then commit.");
   }));
 
 task
@@ -486,6 +488,24 @@ program
     const result = await combineBranches(normalizeRoot(program.opts().cwd), { branches, into: options.into, approvals: options.approved });
     console.log((options.json ? JSON.stringify(result, null, 2) : renderCombination(result)).trimEnd());
     process.exitCode = combinationExitCode(result);
+  }));
+
+program
+  .command("undo-plan")
+  .argument("<taskId>", "Task whose committed work should be undone")
+  .requiredOption("--from <ref>", "Branch that holds the work, e.g. origin/main; the commands in its task records are run")
+  .option("--with <branch>", "Open branch that must still work after the undo (repeatable)", collect, [])
+  .option("--approved <code>", "Approval code of a task on a --with branch; its acceptance commands run after the undo (repeatable)", collect, [])
+  .option("--also <taskId>", "Another task that may be undone together with this one (repeatable)", collect, [])
+  .option("--commit <sha>", "Commit that belongs to the work, when the history does not show it; name all of them (repeatable)", collect, [])
+  .option("--json", "Print JSON instead of Markdown")
+  .description("Check in a temporary copy whether one task can be undone without breaking other work, and print the commands for it; exits with 2 when it cannot and 1 when that is not known")
+  .action((taskId, options) => run(async () => {
+    const plan = await planUndo(normalizeRoot(program.opts().cwd), {
+      task: taskId, from: options.from, also: options.also, commits: options.commit, branches: options.with, approvals: options.approved
+    });
+    console.log((options.json ? JSON.stringify(plan, null, 2) : renderUndoPlan(plan)).trimEnd());
+    process.exitCode = undoExitCode(plan);
   }));
 
 program

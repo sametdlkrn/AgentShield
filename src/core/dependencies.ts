@@ -12,10 +12,10 @@ export interface AddedDependency {
 
 const SECTIONS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 const OVERRIDES = ["overrides", "resolutions"];
-const OTHER_MANIFESTS =
+export const OTHER_MANIFESTS =
   /(^|\/)(requirements[^/]*\.txt|pyproject\.toml|pipfile|setup\.(py|cfg)|cargo\.toml|go\.mod|gemfile|composer\.json|pom\.xml|build\.gradle(\.kts)?|libs\.versions\.toml|pubspec\.yaml|[^/]+\.(cs|fs|vb)proj|directory\.packages\.props|deno\.jsonc?|pnpm-workspace\.yaml)$/i;
 
-const isPackageJson = (file: string) => /(^|\/)package\.json$/i.test(file);
+export const isPackageJson = (file: string) => /(^|\/)package\.json$/i.test(file);
 
 /** A range such as ^1.2.0 comes from the registry. "npm:other@1", a URL, a path or "user/repo" can be any package. */
 const isOtherSource = (spec: string) => /[:/]/.test(spec);
@@ -41,6 +41,24 @@ function compare(manifest: string, before: Entries, after: Entries): AddedDepend
       ? [{ name, manifest, detail: `${name} changed from ${old} to ${spec} in ${manifest}` }]
       : [];
   });
+}
+
+/** The scripts of a package.json, one per line. Empty when it cannot be read. */
+export function packageScripts(content: string): string {
+  try {
+    return Object.values(JSON.parse(content.replace(/^\uFEFF/, "")).scripts ?? {}).join("\n");
+  } catch {
+    return "";
+  }
+}
+
+/** Compares two versions of a package.json. `changed` holds entries that `after` adds or gives another version. */
+export function comparePackages(before: string | null, after: string | null): { removed: string[]; changed: string[] } {
+  const [old, now] = [before, after].map((content) => (content === null ? new Map<string, string>() : readEntries(content)));
+  return {
+    removed: [...old.keys()].filter((name) => !now.has(name)),
+    changed: [...now].filter(([name, spec]) => old.get(name) !== spec).map(([name]) => name)
+  };
 }
 
 /**

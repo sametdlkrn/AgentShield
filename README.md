@@ -130,6 +130,7 @@ agentshield check --fail-on-risk
 agentshield explain
 agentshield report <taskId>
 agentshield combine <branches...> --into <branch>
+agentshield undo-plan <taskId> --from <branch>
 agentshield revert-unrelated
 agentshield doctor
 ```
@@ -303,6 +304,33 @@ agentshield report --approved <code> --target origin/main
 ```
 
 With `--target`, `check` and `report` leave out work that came from that branch, so the other agent's files do not count as outside the scope. `report` also uses the target's present tests as the original ones, runs the commands of tasks merged in the meantime, and reports missing evidence while the branch lacks commits of the target. A local branch or remote-tracking ref can be moved by an agent on your computer; on GitHub the target comes from GitHub itself.
+
+## ↩️ Undoing One Agent's Work
+
+`undo-plan` answers whether one task can be taken back without breaking the others:
+
+```bash
+agentshield undo-plan <taskId> --from origin/main
+agentshield undo-plan <taskId> --from origin/main --with feature/sessions --approved <code of the task on that branch>
+```
+
+It finds the commits that brought the task, undoes them in a temporary copy, and runs the acceptance commands of every remaining task there. With `--with`, it also merges that open branch into the result and runs the commands of its approved tasks. Your files and branches are not changed. When the undo is possible, the plan ends with the commands for you to run. They work on a new branch and record the undo as a task, so it can go through a pull request like any other change.
+
+| Verdict | Exit code | Meaning |
+| --- | --- | --- |
+| `SAFE TO UNDO` | `0` | Git can undo it, and every command of the other tasks still passes. |
+| `UNCERTAIN` | `1` | No break was shown, but something is open: commits that may belong to the task, code that still imports a deleted file, changed packages, a command that already failed before, or a branch without an approval code. |
+| `BREAKS OTHER WORK` | `2` | A command of another task passes now and fails twice after the undo, that task loses its only linked test, or an open branch no longer merges or would bring the undone work back. |
+| `CANNOT BE UNDONE ON ITS OWN` | `2` | Later work changed the same or neighboring lines, or the same merge also brought another task. |
+
+Files that the undo and later work both changed in different places are listed as suspicions. They do not affect the verdict.
+
+- **Finding the work.** A task merged with a pull request is one merge or squash commit, which is certain. For commits made directly on the branch, AgentShield lists those that may belong to the task and asks you to name them all with `--commit`.
+- **Tasks that belong together**, for example after `--replaces`, are undone together with `--also <taskId>`.
+- **Work that is not merged yet** needs no undo: leave its branch out. To take one task out of a branch that holds several, pass that branch as `--from`.
+- **Uncommitted edits** are not covered. `revert-unrelated` discards those when they are outside the task scope, and it changes your files.
+
+`SAFE TO UNDO` covers only what the commands test. The commands come from the task records on the `--from` branch and run with your permissions, so name a branch whose tasks you accepted. The limits of [temporary copies](#existing-behavior) apply here too. Needs Git 2.38 or newer.
 
 ## ✅ GitHub Checks
 

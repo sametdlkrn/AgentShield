@@ -26,9 +26,28 @@ export async function mergeCommits(git: GitRunner, settings: string[], ours: str
     throw error;
   });
   const [tree, ...conflicts] = output.split("\0").filter(Boolean);
-  const commit = await git([
+  return { commit: await commitTree(git, tree, [ours, theirs]), conflicts: [...new Set(conflicts)] };
+}
+
+function commitTree(git: GitRunner, tree: string, parents: string[]): Promise<string> {
+  return git([
     "-c", "user.name=AgentShield", "-c", "user.email=agentshield@localhost",
-    "commit-tree", tree, "-p", ours, "-p", theirs, "-m", "AgentShield trial merge"
-  ]);
-  return { commit: commit.trim(), conflicts: [...new Set(conflicts)] };
+    "commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent]), "-m", "AgentShield trial"
+  ]).then((commit) => commit.trim());
+}
+
+/**
+ * Takes the change between `parent` and `commit` back out of `ours`, as git revert does: a merge with a commit that
+ * follows `commit` and holds the files of `parent`. `commit` must be part of the history of `ours`.
+ */
+export async function undoCommit(git: GitRunner, settings: string[], ours: string, commit: string, parent: string): Promise<MergeResult> {
+  return mergeCommits(git, settings, ours, await commitTree(git, `${parent}^{tree}`, [commit]));
+}
+
+/** `commit` with other content in one file. The path starts at the top of the repository. */
+export async function replaceFile(git: GitRunner, commit: string, file: string, content: string): Promise<string> {
+  const blob = (await git(["hash-object", "-w", "--stdin"], content)).trim();
+  await git(["read-tree", commit]);
+  await git(["update-index", "-z", "--index-info"], `100644 ${blob}\t${file}\0`);
+  return commitTree(git, (await git(["write-tree"])).trim(), [commit]);
 }
