@@ -88,6 +88,7 @@ function serializeCheckResult(result: Awaited<ReturnType<typeof checkChanges>>):
     baseCommit: result.baseCommit,
     editedTaskIds: result.editedTaskIds,
     unmatchedApprovals: result.unmatchedApprovals,
+    ignoredFilesChecked: result.ignoredFilesChecked,
     changedFiles: result.changedFiles,
     findings: result.findings,
     protectedWarnings: result.protectedWarnings,
@@ -246,10 +247,11 @@ program
   .description("Analyze git diff risk")
   .option("--json", "Print machine-readable JSON")
   .option("--approved <code>", "Approval code from task create; only matching tasks set the limits (repeatable)", collect, [])
+  .option("--skip-ignored-files", "Do not check protected files that git ignores, such as .env; for a clone other than the one the task was created in")
   .option("--fail-on-risk", "Exit with code 2 on a policy violation (risk above allowedRiskLevel or files outside task scope), 1 when changes could not be checked")
   .action((options) => run(async () => {
     const root = normalizeRoot(program.opts().cwd);
-    const result = await checkChanges(root, await loadConfig(root), options.approved);
+    const result = await checkChanges(root, await loadConfig(root), options.approved, options);
     if (options.json) {
       console.log(serializeCheckResult(result));
     } else {
@@ -324,7 +326,7 @@ task
       allowedFiles: String(options.files).split(",").map((item) => item.trim()).filter(Boolean),
       protectedBehaviors: options.preserve,
       acceptanceCommands: options.accept
-    });
+    }, config);
     heading("AgentShield Task Created");
     console.log(`Task: ${created.id}`);
     console.log(`Allowed files: ${created.allowedFiles.join(", ")}`);
@@ -373,12 +375,13 @@ program
   .option("--json", "Print JSON instead of Markdown")
   .option("--out <directory>", "Write <taskId>.json and <taskId>.md to this directory")
   .option("--approved <code>", "Approval code from task create; runs the acceptance commands again and is needed for an accepted verdict")
+  .option("--skip-ignored-files", "Do not check protected files that git ignores, such as .env; for a clone other than the one the task was created in")
   .option("--require-accepted", "Exit with code 2 when the verdict is rejected, 1 when evidence is insufficient")
   .description("Build the decision report for one task")
   .action((taskId, options) => run(async () => {
     const root = normalizeRoot(program.opts().cwd);
     const config = await loadConfig(root);
-    const report = await createReport(root, config, taskId, options.approved).catch((error) => {
+    const report = await createReport(root, config, taskId, options.approved, options).catch((error) => {
       if (!(error instanceof ApprovalError)) throw error;
       console.error(pc.red(error.message));
       process.exitCode = 2;

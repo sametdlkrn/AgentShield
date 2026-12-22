@@ -14,6 +14,9 @@
 - Task records written by 0.1.0 are still read. They have no base commit, so only uncommitted changes are measured.
 - Task records carry a digest. `check --fail-on-risk` fails when a record was edited by hand after AgentShield wrote it.
 - Paths are now relative to the project folder when it sits below the git root, so protected path rules match there. Changes elsewhere in the repository appear as `../path`.
+- `task create` fingerprints environment files and `protectedPaths` files that git ignores. `check` and `report` fail when one changed outside the task scope. In another clone, pass `--skip-ignored-files`.
+- `check` and `report` now see changes that git settings hide, such as `--assume-unchanged`, `--skip-worktree`, content filters, `git replace`, and ignore rules that were not committed when the task started. `check --json` marks those missing from `git status` with `hiddenFromGit`. Needs Git 2.31 or newer.
+- `revert-unrelated` also restores files that are flagged in the git index.
 - `task create` prints an approval code. `check --approved <code>` fails when the task record or the project rules are no longer the ones you approved, and ignores tasks without a code.
 - `report --approved <code>` runs the acceptance commands again. Breaking: without the code the verdict is never `accepted`.
 - `task complete` runs the task's acceptance commands and records them with the agent's `--claim` values as `verified`, `refuted`, or `unproven`. The task stays active when a command does not pass, and an unknown task id now exits with code `1`.

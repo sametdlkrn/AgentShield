@@ -14,6 +14,10 @@ export interface ChangedFile {
   isDeleted: boolean;
   /** True when the change since the base commit is already fully committed. */
   committedOnly?: boolean;
+  /** True when a git setting or an uncommitted ignore rule keeps this change out of `git status`. */
+  hiddenFromGit?: boolean;
+  /** True for a file git ignores. It is compared with a snapshot from when the task was created. */
+  ignoredByGit?: boolean;
 }
 
 export interface RiskFinding {
@@ -40,6 +44,8 @@ export interface CheckResult {
   editedTaskIds: string[];
   /** Approval codes that match no task record. Undefined when the check was run without codes. */
   unmatchedApprovals?: string[];
+  /** False when a task has no snapshot of ignored files, or the check was told to skip them. Undefined without tasks. */
+  ignoredFilesChecked?: boolean;
 }
 
 export type ClaimStatus = "verified" | "refuted" | "unproven";
@@ -73,6 +79,8 @@ export interface AgentTask {
   acceptanceCommands: string[];
   /** Digest of the contract as AgentShield wrote it. Null for older records. */
   contractDigest: string | null;
+  /** Digest of the snapshot of protected files that git ignores, or "none". Absent in older records. */
+  ignoredFilesDigest?: string;
   /** Completion claims and command results. Absent until `task complete` has run. */
   claims?: TaskClaim[];
   evidence?: CommandEvidence[];

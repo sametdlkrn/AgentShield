@@ -5,6 +5,7 @@ import { findApprovedTask, UNMATCHED_APPROVAL } from "./approval";
 import { evidenceStatus, runAcceptanceCommands } from "./claims";
 import { getGitChanges } from "../git/gitClient";
 import { buildReport, DecisionReport, MeasuredChange, ReportEvidence, ReportItem } from "./report";
+import { withIgnoredFiles } from "./ignoredFiles";
 import { matchesAnyPath } from "./pathMatcher";
 import { isContractEdited, listTasks } from "./tasks";
 import { isCheckPassing, levelFromScore, ownFiles, scoreChangedFiles } from "./risk";
@@ -78,7 +79,8 @@ async function lastChangeTime(root: string, files: ChangedFile[]): Promise<numbe
 async function measureChange(
   root: string,
   config: AgentShieldConfig,
-  task: AgentTask
+  task: AgentTask,
+  skipIgnoredFiles: boolean
 ): Promise<{ change?: MeasuredChange; reason?: string }> {
   if (!task.baseCommit) {
     return { reason: "The task record holds no starting commit." };
@@ -92,13 +94,15 @@ async function measureChange(
     if (!changes.isGitRepo) {
       return { reason: "The project is not a readable git repository." };
     }
+    const changedFiles = skipIgnoredFiles ? changes.changedFiles : await withIgnoredFiles(root, config, [task], changes.changedFiles);
     const unchecked = (file: ChangedFile) => ownFiles.includes(file.path) || matchesAnyPath(file.path, config.ignorePaths);
     return {
       change: {
         baseCommit: task.baseCommit,
         headCommit: (await simpleGit(root).revparse(["HEAD"])).trim(),
-        files: changes.changedFiles.filter((file) => !unchecked(file)),
-        uncheckedFiles: changes.changedFiles.filter(unchecked).map((file) => file.path)
+        files: changedFiles.filter((file) => !unchecked(file)),
+        uncheckedFiles: changedFiles.filter(unchecked).map((file) => file.path),
+        ignoredFilesChecked: !skipIgnoredFiles && Boolean(task.ignoredFilesDigest)
       }
     };
   } catch (error) {
@@ -176,13 +180,14 @@ export async function createReport(
   root: string,
   config: AgentShieldConfig,
   taskId: string,
-  approval?: string
+  approval?: string,
+  options: { skipIgnoredFiles?: boolean } = {}
 ): Promise<DecisionReport> {
   const recorded = await selectTask(root, config, taskId, approval);
   const record = recordEvidence(recorded, approval !== undefined);
   // An edited record fails the report anyway.
   const task = approval !== undefined && record.status === "passed" ? await withFreshEvidence(root, recorded) : recorded;
-  const { change, reason } = await measureChange(root, config, task);
+  const { change, reason } = await measureChange(root, config, task, Boolean(options.skipIgnoredFiles));
   const lastChangeAt = change ? await lastChangeTime(root, change.files) : undefined;
   const items = (texts: string[], evidence: (text: string) => ReportEvidence): ReportItem[] =>
     texts.map((text) => ({ text, evidence: evidence(text) }));

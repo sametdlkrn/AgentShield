@@ -1,5 +1,6 @@
 import { AgentShieldConfig, AgentTask, ChangedFile, CheckResult, RiskFinding, RiskLevel } from "./types";
 import { findApprovedTask, normalizeApprovalCode, UNMATCHED_APPROVAL } from "./approval";
+import { isEnvironmentFile, withIgnoredFiles } from "./ignoredFiles";
 import { matchesAnyPath } from "./pathMatcher";
 import { detectUnrelatedFiles, isContractEdited, listTasks, TASKS_FILE } from "./tasks";
 import { getGitChanges } from "../git/gitClient";
@@ -52,10 +53,6 @@ function isEnvOrConfig(file: string): boolean {
   return /(^|\/)(app|agent|agentshield|next|vite|vitest|webpack|rollup|eslint|prettier|firebase)\.config\.([cm]?[jt]s|json)$|(^|\/)(tsconfig(\.[^/]+)?\.json|agentshield\.config\.json|firebase\.rules|vercel\.json|netlify\.toml|dockerfile|docker-compose\.ya?ml)$/i.test(file);
 }
 
-function isEnvironmentFile(file: string): boolean {
-  return /(^|\/)\.env($|\.)/i.test(file);
-}
-
 function isPackageJson(file: string): boolean {
   return /(^|\/)package\.json$/i.test(file);
 }
@@ -95,6 +92,10 @@ export function scoreChangedFiles(
       };
       protectedWarnings.push(finding);
       findings.push(finding);
+    }
+
+    if (file.hiddenFromGit) {
+      addFinding(findings, "HIGH", "Change hidden from git status", file.path);
     }
 
     if (isEnvironmentFile(file.path)) {
@@ -180,7 +181,12 @@ export function filterIgnoredChangedFiles(changedFiles: ChangedFile[], config: A
  * With approval codes, only the tasks they match set the scope and the starting commit. Their recorded status
  * is ignored, because an agent could close a task to end its limits. Every other record is reported, not trusted.
  */
-export async function checkChanges(root: string, config: AgentShieldConfig, approvals: string[] = []): Promise<CheckResult> {
+export async function checkChanges(
+  root: string,
+  config: AgentShieldConfig,
+  approvals: string[] = [],
+  options: { skipIgnoredFiles?: boolean } = {}
+): Promise<CheckResult> {
   const recorded = await listTasks(root);
   const codes = approvals.map(normalizeApprovalCode);
   const unmatchedApprovals = codes.filter((code) => !findApprovedTask(recorded, config, code));
@@ -192,7 +198,17 @@ export async function checkChanges(root: string, config: AgentShieldConfig, appr
     root,
     tasks.flatMap((task) => (task.status === "active" && task.baseCommit ? [task.baseCommit] : []))
   );
-  const changedFiles = filterIgnoredChangedFiles(gitChanges.changedFiles, config);
+  const active = tasks.filter((task) => task.status === "active");
+  let allChanges = gitChanges.changedFiles;
+  let ignoredFilesError: string | undefined;
+  if (gitChanges.isGitRepo && !gitChanges.gitError && !options.skipIgnoredFiles) {
+    try {
+      allChanges = await withIgnoredFiles(root, config, active, allChanges);
+    } catch (error) {
+      ignoredFilesError = error instanceof Error ? error.message : String(error);
+    }
+  }
+  const changedFiles = filterIgnoredChangedFiles(allChanges, config);
   const unrelatedFiles = detectUnrelatedFiles(
     changedFiles.map((file) => file.path).filter((file) => !ownFiles.includes(file)),
     tasks
@@ -225,11 +241,14 @@ export async function checkChanges(root: string, config: AgentShieldConfig, appr
     protectedWarnings: scored.protectedWarnings,
     unrelatedFiles,
     isGitRepo: gitChanges.isGitRepo,
-    gitError: gitChanges.gitError ?? (codes.length && tasks.some((task) => !task.baseCommit)
+    gitError: gitChanges.gitError ?? ignoredFilesError ?? (codes.length && tasks.some((task) => !task.baseCommit)
       ? "An approved task has no starting commit, so changes that were already committed cannot be seen. Commit once, then create the task again."
       : undefined),
     baseCommit: gitChanges.baseCommit,
     editedTaskIds,
-    ...(codes.length ? { unmatchedApprovals } : {})
+    ...(codes.length ? { unmatchedApprovals } : {}),
+    ...(active.length
+      ? { ignoredFilesChecked: !options.skipIgnoredFiles && active.every((task) => Boolean(task.ignoredFilesDigest)) }
+      : {})
   };
 }

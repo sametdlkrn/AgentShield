@@ -119,7 +119,7 @@ describe("changes that could not be checked", () => {
 
     const text = await cli("check", "--fail-on-risk");
     expect(text.exitCode).toBe(1);
-    expect(text.output).toContain("Git failed, changes were not checked");
+    expect(text.output).toContain("Changes could not be checked");
     expect(text.output).not.toContain("No git repository detected");
 
     const json = await cli("check", "--json", "--fail-on-risk");

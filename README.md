@@ -158,6 +158,25 @@ Acceptance commands run with your permissions, through `cmd.exe` on Windows (not
 
 Each record carries a digest of its contract. `check` reports a record that was edited by hand, and `--fail-on-risk` rejects it. To change a contract, complete the task and create a new one. The digest catches edits, not a determined agent: anyone who can run AgentShield can also write a valid record, delete one, or add another. Approval codes close that gap.
 
+### Changes hidden from git
+
+Some git settings keep a change out of `git status`. AgentShield measures around them, so these changes are listed and count against the scope like any other:
+
+- edits behind `git update-index --assume-unchanged` or `--skip-worktree`, or with the old file size and time restored,
+- edits behind a content filter, `core.fsmonitor`, `git replace`, or an ignored submodule,
+- new files behind `.git/info/exclude`, `core.excludesFile`, or a rule that was not in a `.gitignore` when the task started.
+
+`check` marks a change that `git status` would not show as "Change hidden from git status". If you use such a setting yourself, for example a personal ignore file, add those paths to `ignorePaths` before you create the task. Files left out by a sparse checkout count as deleted, and files behind a content filter other than Git LFS count as changed. This needs Git 2.31 or newer.
+
+### Protected files that git ignores
+
+Git keeps no version of an ignored file such as `.env`, so a change to it appears in no diff. `task create` therefore takes a fingerprint of every ignored file that is an environment file (`.env`, `.env.*`) or matches `protectedPaths`. `check` and `report` compare them, and a changed, deleted or new one counts like any other change. If your own work changes `.env` during a task, add it to `--files`.
+
+- Paths in `ignorePaths` are left out. Other ignored files are not checked; add them to `protectedPaths` before you create the task.
+- The fingerprints are stored under `.git/agentshield` and never committed. The task record holds only a digest made with a random key, so it does not help anyone guess a secret.
+- Those fingerprints exist only in the clone where you created the task. Elsewhere, for example in CI, the check stops with exit code `1` unless you pass `--skip-ignored-files`. The result then says that these files were not checked.
+- The comparison shows that a file changed, not what changed in it, and not that it was read.
+
 ### Approval codes
 
 `task create` prints a code such as `7KQ2-9XWM-4T8C-P13N`. Keep it where the agent cannot change it, for example in a note on your phone, and run the check yourself:
@@ -180,8 +199,8 @@ Without the code, `check` still works but can be bypassed in these ways, and `re
 
 What the code does not cover:
 
-- An agent under your user account can change AgentShield itself, or the output you read. For a result that does not depend on that machine, run the same command in CI or on another computer, with an AgentShield copy the agent did not touch.
-- Git can be told to hide changes, for example with `git update-index --assume-unchanged` or `.git/info/exclude`. A fresh clone does not have these settings.
+- An agent under your user account can change AgentShield itself, or the output you read. For a result that does not depend on that machine, run the same command in CI or on another computer, with an AgentShield copy the agent did not touch. Add `--skip-ignored-files` there if the project had protected ignored files.
+- Of the files that `.gitignore` already covered when the task started, only the protected ones are checked. See [Protected files that git ignores](#protected-files-that-git-ignores).
 - Acceptance commands run code the agent may have written. Keep the tests that matter outside `--files`.
 - AgentShield detects these changes. It does not prevent them.
 

@@ -21,7 +21,7 @@ function completeInput(): ReportInput {
       contractDigest: "sha256:x"
     },
     protectedPaths: [".env", "src/auth/**"],
-    change: { baseCommit: "a".repeat(40), headCommit: "b".repeat(40), files: [changed("src/http/retry.ts")], uncheckedFiles: [] },
+    change: { baseCommit: "a".repeat(40), headCommit: "b".repeat(40), files: [changed("src/http/retry.ts")], uncheckedFiles: [], ignoredFilesChecked: true },
     record: passed("digest matches"),
     policy: passed("LOW (0/100)"),
     behaviors: [{ text: "Timeout stays 30s", evidence: passed("npm test exited 0") }],

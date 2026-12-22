@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import fs from "fs-extra";
-import { AgentTask, TaskOverlap } from "./types";
+import { AgentShieldConfig, AgentTask, TaskOverlap } from "./types";
+import { defaultConfig } from "../config/config";
+import { snapshotIgnoredFiles } from "./ignoredFiles";
 import { evaluateClaims, isAccepted, parseClaims, parseEvidence, renderClaims, renderEvidence, runAcceptanceCommands } from "./claims";
 import { matchesAnyPath, patternsMayOverlap } from "./pathMatcher";
 import { getHeadCommit } from "../git/gitClient";
@@ -11,7 +13,7 @@ const START = "<!-- AGENTSHIELD_TASKS_START -->";
 const END = "<!-- AGENTSHIELD_TASKS_END -->";
 const NONE = "(none)";
 // A list section ends where the next of these fields starts.
-const CONTRACT_FIELDS = ["Base Commit", "Contract Digest", "Protected Behaviors", "Acceptance Commands", "Claims", "Evidence", "Allowed Files"];
+const CONTRACT_FIELDS = ["Base Commit", "Contract Digest", "Ignored Files Digest", "Protected Behaviors", "Acceptance Commands", "Claims", "Evidence", "Allowed Files"];
 
 export type CreateTaskInput =
   Pick<AgentTask, "agentName" | "scope" | "summary" | "allowedFiles"> &
@@ -36,6 +38,7 @@ ${END}
 function digestContract(task: AgentTask): string {
   const contract = [
     task.id, task.status, task.scope, task.baseCommit, task.protectedBehaviors, task.acceptanceCommands, task.allowedFiles,
+    ...(task.ignoredFilesDigest ? [`ignored files ${task.ignoredFilesDigest}`] : []),
     ...(task.claims && task.evidence ? [renderClaims(task.claims, task.evidence), renderEvidence(task.evidence)] : [])
   ];
   return `sha256:${createHash("sha256").update(JSON.stringify(contract)).digest("hex")}`;
@@ -69,7 +72,7 @@ ${listToMarkdown(renderEvidence(task.evidence))}
 - Summary: ${task.summary}
 - Base Commit: ${task.baseCommit ?? NONE}
 - Contract Digest: ${task.contractDigest ?? NONE}
-- Protected Behaviors:
+${task.ignoredFilesDigest ? `- Ignored Files Digest: ${task.ignoredFilesDigest}\n` : ""}- Protected Behaviors:
 ${listToMarkdown(task.protectedBehaviors)}
 - Acceptance Commands:
 ${listToMarkdown(task.acceptanceCommands)}
@@ -107,6 +110,7 @@ export function parseTasks(markdown: string): AgentTask[] {
     };
     const evidence = parseEvidence(list("Evidence"));
     const hasOutcome = lines.some((line) => line.startsWith("- Evidence:"));
+    const ignoredFilesDigest = optionalField("Ignored Files Digest");
     const status = field("Status") === "completed" ? "completed" : "active";
     return {
       id,
@@ -119,6 +123,7 @@ export function parseTasks(markdown: string): AgentTask[] {
       protectedBehaviors: list("Protected Behaviors"),
       acceptanceCommands: list("Acceptance Commands"),
       allowedFiles: list("Allowed Files"),
+      ...(ignoredFilesDigest ? { ignoredFilesDigest } : {}),
       ...(hasOutcome ? { claims: parseClaims(list("Claims"), evidence), evidence } : {})
     };
   });
@@ -145,7 +150,7 @@ function cleanCommand(value: string): string {
   return command;
 }
 
-export async function createTask(root: string, input: CreateTaskInput): Promise<AgentTask> {
+export async function createTask(root: string, input: CreateTaskInput, config: AgentShieldConfig = defaultConfig): Promise<AgentTask> {
   const allowedFiles = input.allowedFiles.map(singleLine).filter(Boolean);
   if (!allowedFiles.length) {
     throw new Error("A task needs at least one allowed file pattern, for example --files \"src/ui/**\".");
@@ -160,6 +165,7 @@ export async function createTask(root: string, input: CreateTaskInput): Promise<
     acceptanceCommands: (input.acceptanceCommands ?? []).map(cleanCommand).filter(Boolean),
     baseCommit: await getHeadCommit(root),
     contractDigest: null,
+    ignoredFilesDigest: await snapshotIgnoredFiles(root, config),
     id: `TASK-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}`,
     status: "active"
   };

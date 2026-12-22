@@ -18,7 +18,8 @@ export function approvalCode(task: AgentTask, config: AgentShieldConfig): string
   const approved = [
     task.id, task.agentName, task.scope, task.summary, task.baseCommit,
     task.protectedBehaviors, task.acceptanceCommands, task.allowedFiles,
-    config.protectedPaths, config.ignorePaths, config.allowedRiskLevel
+    config.protectedPaths, config.ignorePaths, config.allowedRiskLevel,
+    ...(task.ignoredFilesDigest ? [task.ignoredFilesDigest] : [])
   ];
   const digest = createHash("sha256").update(JSON.stringify(approved)).digest();
   // 256 divides evenly by 32, so each character carries five unbiased bits: 80 bits in total.

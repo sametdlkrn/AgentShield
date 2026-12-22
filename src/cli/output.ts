@@ -96,6 +96,8 @@ export function formatProblem(result: CheckResult): string[] {
       lines.push(`Task record edited after creation: ${finding.detail}`);
     } else if (finding.message === "Approved task not found" || finding.message === "Task without an approval code ignored") {
       lines.push(`${finding.message}: ${finding.detail}`);
+    } else if (finding.message === "Change hidden from git status") {
+      lines.push(`Change hidden from git status${shortFile(finding.file)}`);
     } else if (finding.message === "Task scope file changed") {
       lines.push(`Task scope file changed${shortFile(finding.file)}. Confirm the allowed files are still the ones you set.`);
     } else if (finding.message === "File deletion detected" || finding.message === "Large deletion detected") {
@@ -147,6 +149,8 @@ export function formatWhyItMatters(result: CheckResult): string[] {
       reasons.add("Without the task you approved, nothing shows which files the agent was allowed to change.");
     } else if (finding.message === "Task without an approval code ignored") {
       reasons.add("A task you did not approve cannot widen what counts as allowed.");
+    } else if (finding.message === "Change hidden from git status") {
+      reasons.add("A git setting or a new ignore rule keeps this change out of git status, so a normal review would miss it.");
     } else if (finding.message === "Task scope file changed") {
       reasons.add("The scope check trusts this file, so an edit here can widen what counts as allowed.");
     } else if (finding.message === "File deletion detected" || finding.message === "Large deletion detected") {
@@ -177,7 +181,7 @@ export function printNotChecked(result: CheckResult): void {
   if (!result.gitError) {
     printNoGitRepo();
   } else {
-    console.log(`${riskIcon("CRITICAL")} ${pc.bold("Git failed, changes were not checked")}`);
+    console.log(`${riskIcon("CRITICAL")} ${pc.bold("Changes could not be checked")}`);
     console.log(result.gitError);
   }
   console.log("");
@@ -230,6 +234,9 @@ export function printCheckResult(result: CheckResult): void {
     console.log(pc.red(`Policy: no task record matches approval code ${result.unmatchedApprovals.join(", ")}.`));
   } else {
     console.log("Approval: task records match the given codes.");
+  }
+  if (result.ignoredFilesChecked === false) {
+    console.log("Ignored files: not checked. Changes to protected files that git ignores, such as .env, are not visible.");
   }
   if (result.editedTaskIds.length) {
     console.log(pc.red(`Policy: task record edited after creation: ${result.editedTaskIds.join(", ")}.`));
