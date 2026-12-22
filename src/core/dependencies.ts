@@ -1,4 +1,5 @@
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import fs from "fs-extra";
 import { readFilesAtCommit } from "../git/gitClient";
 import { AgentTask, ChangedFile } from "./types";
@@ -100,4 +101,64 @@ export async function findAddedDependencies(root: string, baseCommit: string | n
 
 export function allowedReason(task: AgentTask, dependency: AddedDependency): string | undefined {
   return task.allowedDependencies?.find((item) => item.name === dependency.name)?.reason;
+}
+
+export const isLockfile = (file: string) => /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/i.test(file);
+
+/** True when `after` only adds packages from the registry that the user allowed by name. Any other difference counts. */
+function onlyAddsAllowed(before: string, after: string, allowed: (name: string) => boolean): boolean {
+  const [old, now] = [before, after].map((content) => JSON.parse(content.replace(/^\uFEFF/, "")) as Record<string, unknown>);
+  const rest = (manifest: Record<string, unknown>) => Object.fromEntries(Object.entries(manifest).filter(([key]) => !SECTIONS.includes(key)));
+  if (!isDeepStrictEqual(rest(old), rest(now))) {
+    return false;
+  }
+  const known = readEntries(before);
+  let additions = 0;
+  for (const name of SECTIONS) {
+    const [was, is] = [old, now].map((manifest) => (manifest[name] ?? {}) as Record<string, unknown>);
+    if (Object.keys(was).some((key) => was[key] !== is[key])) {
+      return false;
+    }
+    for (const key of Object.keys(is).filter((item) => !(item in was))) {
+      if (known.has(key) || typeof is[key] !== "string" || isOtherSource(is[key]) || !allowed(key)) {
+        return false;
+      }
+      additions += 1;
+    }
+  }
+  return additions > 0;
+}
+
+/**
+ * Changed package.json files that hold nothing but dependencies the tasks allow, and the lockfiles beside or above
+ * them. The user already decided on these, so they add no risk. One other change in any package.json ends that for all.
+ */
+export async function filesOfAllowedDependencies(
+  root: string,
+  baseCommit: string | null,
+  files: ChangedFile[],
+  tasks: AgentTask[]
+): Promise<Set<string>> {
+  const manifests = files.filter((file) => isPackageJson(file.path));
+  const names = new Set(tasks.flatMap((task) => task.allowedDependencies?.map((item) => item.name) ?? []));
+  if (!manifests.length || !names.size || manifests.some((file) => file.isDeleted || file.hiddenFromGit)) {
+    return new Set();
+  }
+  const before = await readFilesAtCommit(root, baseCommit, manifests.map((file) => file.path));
+  for (const { path: file } of manifests) {
+    const content = before.get(file);
+    try {
+      if (content === undefined || !onlyAddsAllowed(content, await fs.readFile(path.join(root, file), "utf8"), (name) => names.has(name))) {
+        return new Set();
+      }
+    } catch {
+      return new Set();
+    }
+  }
+  const covers = (lockfile: string) => {
+    const folder = path.posix.dirname(lockfile);
+    return manifests.some((file) => folder === "." || file.path.startsWith(`${folder}/`));
+  };
+  const lockfiles = files.filter((file) => isLockfile(file.path) && !file.isDeleted && !file.hiddenFromGit && covers(file.path));
+  return new Set([...manifests, ...lockfiles].map((file) => file.path));
 }

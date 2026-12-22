@@ -1,6 +1,6 @@
 import { AgentShieldConfig, AgentTask, ChangedFile, CheckResult, RiskFinding, RiskLevel } from "./types";
 import { findApprovedTask, normalizeApprovalCode, UNMATCHED_APPROVAL } from "./approval";
-import { allowedReason, findAddedDependencies } from "./dependencies";
+import { allowedReason, filesOfAllowedDependencies, findAddedDependencies, isLockfile, isPackageJson } from "./dependencies";
 import { isEnvironmentFile, withIgnoredFiles } from "./ignoredFiles";
 import { ownFiles, TASKS_FILE } from "./ownFiles";
 import { matchesAnyPath } from "./pathMatcher";
@@ -53,14 +53,6 @@ function isEnvOrConfig(file: string): boolean {
   return /(^|\/)(app|agent|agentshield|next|vite|vitest|webpack|rollup|eslint|prettier|firebase)\.config\.([cm]?[jt]s|json)$|(^|\/)(tsconfig(\.[^/]+)?\.json|agentshield\.config\.json|firebase\.rules|vercel\.json|netlify\.toml|dockerfile|docker-compose\.ya?ml)$/i.test(file);
 }
 
-function isPackageJson(file: string): boolean {
-  return /(^|\/)package\.json$/i.test(file);
-}
-
-function isLockfile(file: string): boolean {
-  return /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/i.test(file);
-}
-
 function addFinding(
   findings: RiskFinding[],
   level: RiskLevel,
@@ -74,7 +66,9 @@ function addFinding(
 export function scoreChangedFiles(
   changedFiles: ChangedFile[],
   config: AgentShieldConfig,
-  unrelatedFiles: string[]
+  unrelatedFiles: string[],
+  /** Files that only add dependencies the user allowed. They are still listed, but add no risk. */
+  allowedDependencyFiles: ReadonlySet<string> = new Set()
 ): { score: number; findings: RiskFinding[]; protectedWarnings: RiskFinding[] } {
   let score = 0;
   const findings: RiskFinding[] = [];
@@ -82,6 +76,7 @@ export function scoreChangedFiles(
 
   for (const file of changedFiles) {
     const protectedPathMatched = matchesAnyPath(file.path, config.protectedPaths);
+    const scoreBefore = score;
 
     if (protectedPathMatched) {
       const finding: RiskFinding = {
@@ -155,6 +150,10 @@ export function scoreChangedFiles(
     ) {
       score += 50;
     }
+
+    if (allowedDependencyFiles.has(file.path)) {
+      score = scoreBefore;
+    }
   }
 
   for (const file of unrelatedFiles) {
@@ -214,7 +213,10 @@ export async function checkChanges(
     changedFiles.map((file) => file.path).filter((file) => !ownFiles.includes(file)),
     tasks
   );
-  const scored = scoreChangedFiles(changedFiles, config, unrelatedFiles);
+  const allowedDependencyFiles = active.length && gitChanges.isGitRepo && !gitChanges.gitError
+    ? await filesOfAllowedDependencies(root, gitChanges.baseCommit, changedFiles, active)
+    : undefined;
+  const scored = scoreChangedFiles(changedFiles, config, unrelatedFiles, allowedDependencyFiles);
 
   if (tasks.some((task) => task.status === "active") && changedFiles.some((file) => file.path === TASKS_FILE)) {
     addFinding(scored.findings, "LOW", "Task scope file changed", TASKS_FILE);

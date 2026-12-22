@@ -5,6 +5,7 @@ AgentShield scores the current git diff from `0` to `100` with weighted local si
 - `.env`: `+70`
 - `package.json`: `+50`
 - lockfiles: `+20`
+- a `package.json` that only adds dependencies the task allows, and its lockfile: `+0`. Any other change in a `package.json`, such as a script or another version, or a package from outside the registry, brings the usual points back.
 - auth/payments paths: `+80`
 - config files: `+60`
 - large refactor/delete: `+30`

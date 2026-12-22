@@ -288,4 +288,35 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/git/hiddenChanges.test.ts
   - src/utils/version.ts
 
+### TASK-20261222210545
+- Agent: agent
+- Status: completed
+- Scope: Accept a dependency the task allows
+- Summary: 
+- Base Commit: 5119a43a238665c54e1ad1d9aeded1e1f6464aaf
+- Contract Digest: sha256:5dc89135d79ef582f8fd5a29b9d2faba27057461be850cb667761416a616759d
+- Ignored Files Digest: none
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands work as before
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 1: The build passes
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-22T21:06:29.359Z on sha256:7ec730e12d769ccacbe65e2833b2a0c61777f508d21f651327ece23b21ec8ef5: npm run build
+  - 2: exit 0 at 2026-12-22T21:16:15.326Z on sha256:7ec730e12d769ccacbe65e2833b2a0c61777f508d21f651327ece23b21ec8ef5: npm test
+- Allowed Files:
+  - CHANGELOG.md
+  - README.md
+  - docs/risk-model.md
+  - package-lock.json
+  - src/cli/allowedDependency.test.ts
+  - src/core/dependencies.ts
+  - src/core/reportCollector.ts
+  - src/core/risk.ts
+
 <!-- AGENTSHIELD_TASKS_END -->

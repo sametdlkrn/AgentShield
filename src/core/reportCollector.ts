@@ -4,7 +4,7 @@ import { simpleGit } from "simple-git";
 import { findApprovedTask, UNMATCHED_APPROVAL } from "./approval";
 import { evidenceStatus, runAcceptanceCommands } from "./claims";
 import { isUnchecked, readContent, contentReader } from "./content";
-import { allowedReason, findAddedDependencies } from "./dependencies";
+import { allowedReason, filesOfAllowedDependencies, findAddedDependencies, isLockfile } from "./dependencies";
 import { compareWithTarget, getGitChanges } from "../git/gitClient";
 import { buildReport, CommandRun, DecisionReport, MeasuredChange, ReportEvidence, ReportItem, statedReason } from "./report";
 import { checkRegression, regressionChecks, regressionDecisions } from "./regression";
@@ -166,12 +166,12 @@ function recordEvidence(task: AgentTask, approved: boolean): ReportEvidence {
 }
 
 /** Applies the same policy as `check --fail-on-risk`, but to this task's change and scope only. */
-function policyEvidence(config: AgentShieldConfig, task: AgentTask, change: MeasuredChange): ReportEvidence {
+function policyEvidence(config: AgentShieldConfig, task: AgentTask, change: MeasuredChange, allowedDependencyFiles: ReadonlySet<string>): ReportEvidence {
   // With no allowed files there is no scope to violate; the report shows that gap as missing evidence.
   const unrelatedFiles = task.allowedFiles.length
     ? change.files.map((file) => file.path).filter((file) => !matchesAnyPath(file, task.allowedFiles))
     : [];
-  const scored = scoreChangedFiles(change.files, config, unrelatedFiles);
+  const scored = scoreChangedFiles(change.files, config, unrelatedFiles, allowedDependencyFiles);
   const result: CheckResult = {
     ...scored,
     risk: levelFromScore(scored.score),
@@ -308,6 +308,9 @@ export async function createReport(
     packagesMissing: run && await lacksPackages(root),
     ignoredChangedAt: change && await lastChangeTime(root, change.files.filter((file) => file.ignoredByGit))
   };
+  const allowedDependencyFiles = change
+    ? await filesOfAllowedDependencies(root, change.baseCommit, change.files, [task])
+    : new Set<string>();
   const items = (texts: string[], evidence: (text: string) => ReportEvidence): ReportItem[] =>
     texts.map((text) => ({ text, evidence: evidence(text) }));
 
@@ -319,7 +322,7 @@ export async function createReport(
     change,
     changeMissingReason: reason,
     // The recorded task: its digest covers the recorded results, not the fresh ones.
-    policy: change && policyEvidence(config, recorded, change),
+    policy: change && policyEvidence(config, recorded, change, allowedDependencyFiles),
     dependencies: change && await dependencyItems(root, task, change),
     behaviors: regression.behaviors.map(({ text, status, detail }) => {
       // A failed command or claim disproves a behavior. Only its original test can show that it was kept.
@@ -330,6 +333,10 @@ export async function createReport(
     acceptance: items(task.acceptanceCommands, (command) => commandEvidence(task, command, delivered)),
     commandRuns: commandRuns(task, delivered),
     extraChecks: [...regressionChecks(regression), ...combined],
-    extraDecisions: regressionDecisions(regression)
+    extraDecisions: [
+      ...regressionDecisions(regression),
+      ...[...allowedDependencyFiles].filter(isLockfile).map((file) =>
+        `Look at the change in ${file} yourself. You allowed the dependency, but AgentShield does not read lockfiles.`)
+    ]
   });
 }
