@@ -8,20 +8,26 @@ import pc from "picocolors";
 import simpleGit from "simple-git";
 import { loadConfig, writeDefaultConfig } from "../config/config";
 import { runAdvancedAnalyzer } from "../core/advancedAnalyzer";
+import { completionExitCode } from "../core/claims";
 import { scanProject, writeContext } from "../core/projectScanner";
-import { checkChanges, isRiskAllowed } from "../core/risk";
-import { detectTaskOverlaps, ensureTasksFile, createTask, listTasks, completeTask } from "../core/tasks";
-import { getGitChanges } from "../git/gitClient";
+import { renderReportMarkdown } from "../core/report";
+import { createReport } from "../core/reportCollector";
+import { checkChanges, failOnRiskExitCode, isCheckPassing, isVerified } from "../core/risk";
+import { detectTaskOverlaps, ensureTasksFile, createTask, listTasks, verifyAndCompleteTask } from "../core/tasks";
+import { getGitChanges, revertToHead } from "../git/gitClient";
 import { normalizeRoot } from "../utils/paths";
 import {
   formatProblem,
   formatWhyItMatters,
   printCheckResult,
-  printNoGitRepo,
+  printNotChecked,
+  formatClosing,
+  impactHeading,
   printBanner,
   printAdvancedAnalysis,
   printProtectedWarnings,
   printTasks,
+  printTaskOutcome,
   riskLine,
   heading
 } from "./output";
@@ -69,11 +75,17 @@ async function scan(root: string): Promise<void> {
 }
 
 function serializeCheckResult(result: Awaited<ReturnType<typeof checkChanges>>): string {
+  const verified = isVerified(result);
   return JSON.stringify({
-    risk: result.risk,
+    verified,
+    passed: isCheckPassing(result),
+    risk: verified ? result.risk : null,
     allowedRiskLevel: result.allowedRiskLevel,
-    score: result.score,
+    score: verified ? result.score : null,
     isGitRepo: result.isGitRepo,
+    gitError: result.gitError,
+    baseCommit: result.baseCommit,
+    editedTaskIds: result.editedTaskIds,
     changedFiles: result.changedFiles,
     findings: result.findings,
     protectedWarnings: result.protectedWarnings,
@@ -88,8 +100,8 @@ async function explain(root: string): Promise<void> {
   printBanner();
   console.log("");
 
-  if (!result.isGitRepo) {
-    printNoGitRepo();
+  if (!isVerified(result)) {
+    printNotChecked(result);
     return;
   }
 
@@ -102,7 +114,7 @@ async function explain(root: string): Promise<void> {
   }
 
   console.log("");
-  console.log(pc.bold("Why this is dangerous:"));
+  console.log(pc.bold(impactHeading(result)));
   for (const line of formatWhyItMatters(result)) {
     console.log(`- ${line}`);
   }
@@ -120,15 +132,16 @@ async function explain(root: string): Promise<void> {
     console.log("- Run: agentshield revert-unrelated");
   }
   console.log("");
-  console.log("AgentShield prevented a potentially dangerous AI change.");
+  console.log(formatClosing(result));
 }
 
 async function revertUnrelated(root: string): Promise<void> {
   const result = await checkChanges(root, await loadConfig(root));
   heading("AgentShield Revert Unrelated");
 
-  if (!result.isGitRepo) {
-    printNoGitRepo();
+  if (!isVerified(result)) {
+    printNotChecked(result);
+    process.exitCode = 1;
     return;
   }
 
@@ -143,7 +156,7 @@ async function revertUnrelated(root: string): Promise<void> {
   }
 
   const rl = readline.createInterface({ input, output });
-  const answer = await rl.question("\nRevert tracked unrelated files? Type 'yes' to continue: ");
+  const answer = await rl.question("\nRestore these files to the last commit? Staged and unstaged edits in them are lost; new files are kept. Type 'yes' to continue: ");
   rl.close();
 
   if (answer.trim().toLowerCase() !== "yes") {
@@ -151,17 +164,26 @@ async function revertUnrelated(root: string): Promise<void> {
     return;
   }
 
-  const tracked = result.changedFiles
-    .filter((file) => result.unrelatedFiles.includes(file.path) && file.status !== "?")
-    .map((file) => file.path);
+  const { reverted, skipped } = await revertToHead(
+    root,
+    result.changedFiles.filter((file) => result.unrelatedFiles.includes(file.path))
+  );
 
-  if (!tracked.length) {
-    console.log("No tracked unrelated files to revert.");
-    return;
+  console.log(`Reverted ${reverted.length} file(s).`);
+  for (const file of reverted) {
+    console.log(`- ${file}`);
   }
 
-  await simpleGit(root).raw(["checkout", "--", ...tracked]);
-  console.log(`Reverted ${tracked.length} tracked file(s).`);
+  if (reverted.length && result.baseCommit) {
+    console.log("Edits to these files that were already committed remain. Run: agentshield check");
+  }
+
+  if (skipped.length) {
+    console.log(`Not reverted, still outside task scope: ${skipped.length} file(s).`);
+    for (const file of skipped) {
+      console.log(`- ${file.path} (${file.reason})`);
+    }
+  }
 }
 
 async function analyze(root: string, useAi: boolean): Promise<void> {
@@ -173,9 +195,9 @@ async function analyze(root: string, useAi: boolean): Promise<void> {
     return;
   }
 
-  const gitChanges = await getGitChanges(root);
-  if (!gitChanges.isGitRepo) {
-    printCheckResult(result);
+  const gitChanges = await getGitChanges(root, result.baseCommit);
+  if (!isVerified(result) || !gitChanges.isGitRepo || gitChanges.gitError) {
+    printCheckResult({ ...result, isGitRepo: gitChanges.isGitRepo, gitError: result.gitError ?? gitChanges.gitError });
     return;
   }
 
@@ -219,7 +241,7 @@ program
   .command("check")
   .description("Analyze git diff risk")
   .option("--json", "Print machine-readable JSON")
-  .option("--fail-on-risk", "Exit with code 2 when risk exceeds allowedRiskLevel")
+  .option("--fail-on-risk", "Exit with code 2 on a policy violation (risk above allowedRiskLevel or files outside task scope), 1 when changes could not be checked")
   .action((options) => run(async () => {
     const root = normalizeRoot(program.opts().cwd);
     const result = await checkChanges(root, await loadConfig(root));
@@ -228,8 +250,8 @@ program
     } else {
       printCheckResult(result);
     }
-    if (options.failOnRisk && !isRiskAllowed(result.risk, result.allowedRiskLevel)) {
-      process.exitCode = 2;
+    if (options.failOnRisk) {
+      process.exitCode = failOnRiskExitCode(result);
     }
   }));
 
@@ -276,13 +298,17 @@ program
   .description("Suggest and optionally revert files outside active task scope")
   .action(() => run(async () => revertUnrelated(normalizeRoot(program.opts().cwd))));
 
+const collect = (value: string, previous: string[]): string[] => [...previous, value];
+
 const task = program.command("task").description("Manage AgentShield task locks");
 
 task
   .command("create")
   .requiredOption("--agent <name>", "Agent name")
   .requiredOption("--scope <scope>", "Task scope")
-  .option("--files <patterns>", "Comma-separated allowed file globs", "**")
+  .requiredOption("--files <patterns>", "Comma-separated allowed file globs")
+  .option("--preserve <behavior>", "Behavior that must keep working (repeatable)", collect, [])
+  .option("--accept <command>", "Command that must pass before the task is done (repeatable)", collect, [])
   .option("--summary <summary>", "Task summary", "")
   .description("Create an active task")
   .action((options) => run(async () => {
@@ -291,11 +317,19 @@ task
       agentName: options.agent,
       scope: options.scope,
       summary: options.summary,
-      allowedFiles: String(options.files).split(",").map((item) => item.trim()).filter(Boolean)
+      allowedFiles: String(options.files).split(",").map((item) => item.trim()).filter(Boolean),
+      protectedBehaviors: options.preserve,
+      acceptanceCommands: options.accept
     });
     heading("AgentShield Task Created");
     console.log(`Task: ${created.id}`);
     console.log(`Allowed files: ${created.allowedFiles.join(", ")}`);
+    console.log(`Base commit: ${created.baseCommit ?? "(none)"}`);
+    console.log(`Protected behaviors: ${created.protectedBehaviors.length}`);
+    console.log(`Acceptance commands: ${created.acceptanceCommands.length}`);
+    if (!created.baseCommit) {
+      console.log(pc.yellow("No commit found. Committed changes will not be measured for this task."));
+    }
   }));
 
 task
@@ -310,12 +344,46 @@ task
 task
   .command("complete")
   .argument("<taskId>", "Task id")
-  .description("Mark a task complete")
-  .action((taskId) => run(async () => {
+  .option("--claim <claim>", "Completion claim; prefix with an acceptance command number to link it, e.g. \"1: All tests pass\" (repeatable)", collect, [])
+  .description("Run the task's acceptance commands, check completion claims, and close the task if every command passes")
+  .action((taskId, options) => run(async () => {
     const root = normalizeRoot(program.opts().cwd);
-    const found = await completeTask(root, taskId);
+    const result = await verifyAndCompleteTask(root, taskId, options.claim);
     heading("AgentShield Task Complete");
-    console.log(found ? `Completed ${taskId}.` : `Task not found: ${taskId}`);
+    if (!result) {
+      console.log(`Task not found: ${taskId}`);
+      process.exitCode = 1;
+      return;
+    }
+    printTaskOutcome(result);
+    process.exitCode = completionExitCode(result.evidence ?? []);
+  }));
+
+program
+  .command("report")
+  .argument("<taskId>", "Task id")
+  .option("--json", "Print JSON instead of Markdown")
+  .option("--out <directory>", "Write <taskId>.json and <taskId>.md to this directory")
+  .option("--require-accepted", "Exit with code 2 when the verdict is rejected, 1 when evidence is insufficient")
+  .description("Build the decision report for one task")
+  .action((taskId, options) => run(async () => {
+    const root = normalizeRoot(program.opts().cwd);
+    const report = await createReport(root, await loadConfig(root), taskId);
+    const json = `${JSON.stringify(report, null, 2)}\n`;
+    const markdown = renderReportMarkdown(report);
+
+    if (options.out) {
+      const directory = path.resolve(options.out);
+      const base = path.join(directory, taskId.replace(/[^\w.-]/g, "_"));
+      await fs.outputFile(`${base}.json`, json, "utf8");
+      await fs.outputFile(`${base}.md`, markdown, "utf8");
+      console.error(`Verdict: ${report.verdict}. Wrote ${base}.json and ${base}.md`);
+    } else {
+      console.log((options.json ? json : markdown).trimEnd());
+    }
+    if (options.requireAccepted && report.verdict !== "accepted") {
+      process.exitCode = report.verdict === "rejected" ? 2 : 1;
+    }
   }));
 
 program
@@ -326,4 +394,4 @@ program
     printProtectedWarnings(await checkChanges(root, await loadConfig(root)));
   }));
 
-program.parseAsync(process.argv);
+export const finished = program.parseAsync(process.argv);

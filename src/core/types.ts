@@ -12,6 +12,8 @@ export interface ChangedFile {
   additions: number;
   deletions: number;
   isDeleted: boolean;
+  /** True when the change since the base commit is already fully committed. */
+  committedOnly?: boolean;
 }
 
 export interface RiskFinding {
@@ -30,6 +32,28 @@ export interface CheckResult {
   protectedWarnings: RiskFinding[];
   unrelatedFiles: string[];
   isGitRepo: boolean;
+  /** Set when git itself failed. The change could not be inspected. */
+  gitError?: string;
+  /** Commit the changes were measured from. Null means only uncommitted changes were measured. */
+  baseCommit: string | null;
+  /** Tasks whose record no longer matches the digest written by AgentShield. */
+  editedTaskIds: string[];
+}
+
+export type ClaimStatus = "verified" | "refuted" | "unproven";
+
+export interface TaskClaim {
+  text: string;
+  status: ClaimStatus;
+  /** Acceptance command the claim is linked to. Absent when the claim points at none. */
+  command?: string;
+}
+
+export interface CommandEvidence {
+  command: string;
+  /** Null when the command was killed or could not be started. */
+  exitCode: number | null;
+  ranAt: string;
 }
 
 export interface AgentTask {
@@ -39,6 +63,17 @@ export interface AgentTask {
   allowedFiles: string[];
   status: "active" | "completed";
   summary: string;
+  /** Full SHA of HEAD when the task was created. Null for older records and repositories without commits. */
+  baseCommit: string | null;
+  /** Behaviors the agent must not break. */
+  protectedBehaviors: string[];
+  /** Shell commands that must pass before the task counts as done. Run by `task complete`. */
+  acceptanceCommands: string[];
+  /** Digest of the contract as AgentShield wrote it. Null for older records. */
+  contractDigest: string | null;
+  /** Completion claims and command results. Absent until `task complete` has run. */
+  claims?: TaskClaim[];
+  evidence?: CommandEvidence[];
 }
 
 export interface TaskOverlap {

@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- Added `report <taskId>`: a JSON or Markdown decision report for one task, with the verdict `accepted`, `rejected`, or `insufficient_evidence`.
+- A changed file outside the active task scope is now at least `MEDIUM` and fails `check --fail-on-risk`.
+- `check --fail-on-risk` exits with code `1` when git fails or the folder is not a git repository. JSON output adds `verified`, `passed`, and `gitError`; `risk` and `score` are `null` for an unchecked result.
+- `check` and `explain` no longer claim to have prevented an issue. The closing line now states the actual result.
+- `revert-unrelated` restores tracked files, staged edits included, when new files are also in the list, and names each file it leaves alone.
+- The VS Code sidebar shows `NOT CHECKED` instead of `LOW` when there is no verified result.
+- Tasks now record a base commit, protected behaviors (`--preserve`), and acceptance commands (`--accept`).
+- `check` measures changes from the active task's base commit, so committed changes are included.
+- Breaking: `task create` requires `--files`. It no longer allows every file by default.
+- Task records written by 0.1.0 are still read. They have no base commit, so only uncommitted changes are measured.
+- Task records carry a digest. `check --fail-on-risk` fails when a record was edited by hand after AgentShield wrote it.
+- Paths are now relative to the project folder when it sits below the git root, so protected path rules match there. Changes elsewhere in the repository appear as `../path`.
+- `task complete` runs the task's acceptance commands and records them with the agent's `--claim` values as `verified`, `refuted`, or `unproven`. The task stays active when a command does not pass, and an unknown task id now exits with code `1`.
+
 ## 0.1.0
 
 - Added local CLI with `init`, `scan`, `update-context`, `check`, `explain`, `revert-unrelated`, and task commands.

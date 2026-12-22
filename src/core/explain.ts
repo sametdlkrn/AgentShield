@@ -1,6 +1,10 @@
 import { CheckResult } from "./types";
 
 export function explainCheck(result: CheckResult): string[] {
+  if (result.gitError) {
+    return [`Changes were not checked because git failed: ${result.gitError}`];
+  }
+
   if (!result.isGitRepo) {
     return ["This folder is not a git repository, so AgentShield cannot analyze a diff yet."];
   }

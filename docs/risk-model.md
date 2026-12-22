@@ -8,6 +8,7 @@ AgentShield scores the current git diff from `0` to `100` with weighted local si
 - auth/payments paths: `+80`
 - config files: `+60`
 - large refactor/delete: `+30`
+- file outside active task scope: `+20` each, and the total is never below `30` (`MEDIUM`)
 
 The score is capped at `100` and maps to:
 
@@ -35,4 +36,12 @@ The score is capped at `100` and maps to:
 agentshield check --fail-on-risk
 ```
 
-If the current risk exceeds policy, the command exits with code `2`.
+Exit codes:
+
+- `0`: changes were checked and are within policy.
+- `1`: changes could not be checked, for example because git failed or the folder is not a git repository.
+- `2`: policy violated. The risk exceeds `allowedRiskLevel`, a changed file is outside the active task scope, or a task record was edited by hand. Scope and record violations fail at every `allowedRiskLevel`.
+
+`AGENT_TASKS.md` and `AGENT_CONTEXT.md` are written by AgentShield itself, so they do not count as out of scope. A change to `AGENT_TASKS.md` is still reported while a task is active, because it can widen the allowed files.
+
+In `check --json`, `verified` is `false` and `risk` and `score` are `null` when changes could not be checked. `passed` is `true` only for a checked result within policy.
