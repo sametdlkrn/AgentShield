@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
+- AgentShield is on npm: `npm install -g agentshield-contract`. The command is still `agentshield`. If you installed 0.2.0 or older, run `npm uninstall -g agentshield` first.
+- The VS Code extension has the new package name too. If you installed an older build, remove it, or both stay installed.
 - A dependency that the task allows with `--allow-dependency` no longer adds risk. Before, `package.json` and a lockfile together were always above the default limit. This holds only when `package.json` has no other change and the package comes from the registry. The report asks you to look at the lockfile.
 
 ## 0.2.0
