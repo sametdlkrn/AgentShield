@@ -35,6 +35,7 @@ A branch without a line fails both checks, and so does a pull request from a for
 - **The report check.** Code in the pull request runs in the same job, so it can affect the verdict. A passing scope check shows that no file outside the approved list changed, including the workflows. It does not show that the allowed code is honest.
 - **A broad scope.** With `--files "**"` or `.github/**`, the workflows are inside the scope. The scope check still uses the version on the default branch, but a merged change applies to the next pull request.
 - **Ignored files.** `.env` and similar files are not in the repository, so they are checked only on the computer where the task was created.
+- **Existing tests.** Removed, skipped and original tests are judged by the report check only. The scope check never runs code from the pull request.
 
 ## In another repository
 

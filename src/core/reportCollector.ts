@@ -7,6 +7,7 @@ import { isUnchecked, readContent, contentReader } from "./content";
 import { allowedReason, findAddedDependencies } from "./dependencies";
 import { getGitChanges } from "../git/gitClient";
 import { buildReport, CommandRun, DecisionReport, MeasuredChange, ReportEvidence, ReportItem, statedReason } from "./report";
+import { checkRegression, regressionChecks, regressionDecisions } from "./regression";
 import { withIgnoredFiles } from "./ignoredFiles";
 import { matchesAnyPath } from "./pathMatcher";
 import { isContractEdited, listTasks } from "./tasks";
@@ -113,7 +114,7 @@ async function measureChange(
   config: AgentShieldConfig,
   task: AgentTask,
   skipIgnoredFiles: boolean
-): Promise<{ change?: MeasuredChange; reason?: string }> {
+): Promise<{ change?: MeasuredChange; changedPaths?: string[]; reason?: string }> {
   if (!task.baseCommit) {
     return { reason: "The task record holds no starting commit." };
   }
@@ -128,15 +129,14 @@ async function measureChange(
     }
     const changedFiles = skipIgnoredFiles ? changes.changedFiles : await withIgnoredFiles(root, config, [task], changes.changedFiles);
     const unchecked = (file: ChangedFile) => isUnchecked(file, config);
-    const contentDigest = await readContent(root, config, task).catch(() => undefined);
     return {
+      changedPaths: changes.changedFiles.map((file) => file.path),
       change: {
         baseCommit: task.baseCommit,
         headCommit: (await simpleGit(root).revparse(["HEAD"])).trim(),
         files: changedFiles.filter((file) => !unchecked(file)),
         uncheckedFiles: changedFiles.filter(unchecked).map((file) => file.path),
-        ignoredFilesChecked: !skipIgnoredFiles && Boolean(task.ignoredFilesDigest),
-        ...(contentDigest ? { contentDigest } : {})
+        ignoredFilesChecked: !skipIgnoredFiles && Boolean(task.ignoredFilesDigest)
       }
     };
   } catch (error) {
@@ -268,7 +268,21 @@ export async function createReport(
   const record = recordEvidence(recorded, approval !== undefined);
   // An edited record fails the report anyway.
   const task = approval !== undefined && record.status === "passed" ? await withFreshEvidence(root, config, recorded) : recorded;
-  const { change, reason } = await measureChange(root, config, task, Boolean(options.skipIgnoredFiles));
+  const { change, changedPaths, reason } = await measureChange(root, config, task, Boolean(options.skipIgnoredFiles));
+  // The original tests run on copies, and only when the commands themselves were allowed to run.
+  const regression = await checkRegression(root, task, {
+    behaviors: task.protectedBehaviors.map((text) => {
+      const link = task.behaviorTests?.find((item) => item.behavior === text);
+      return { text, tests: link?.files ?? [], command: link?.command };
+    }),
+    changedPaths,
+    run: task !== recorded
+  });
+  if (change) {
+    // Read last. If a file changed since the commands ran, their results no longer match this digest and do not count.
+    const contentDigest = await readContent(root, config, task).catch(() => undefined);
+    Object.assign(change, contentDigest ? { contentDigest } : {});
+  }
   const delivered: DeliveredCode = {
     contentDigest: change?.contentDigest,
     ignoredChangedAt: change && await lastChangeTime(root, change.files.filter((file) => file.ignoredByGit))
@@ -286,9 +300,15 @@ export async function createReport(
     // The recorded task: its digest covers the recorded results, not the fresh ones.
     policy: change && policyEvidence(config, recorded, change),
     dependencies: change && await dependencyItems(root, task, change),
-    behaviors: items(task.protectedBehaviors, (text) => behaviorEvidence(task, text, delivered)),
+    behaviors: regression.behaviors.map(({ text, status, detail }) => {
+      // A failed command or claim disproves a behavior. Only its original test can show that it was kept.
+      const present = behaviorEvidence(task, text, delivered);
+      return { text, evidence: present.status === "failed" ? present : { status, detail } };
+    }),
     claims: task.claims?.map((claim) => ({ text: claim.text, evidence: claimEvidence(task, claim, delivered) })),
     acceptance: items(task.acceptanceCommands, (command) => commandEvidence(task, command, delivered)),
-    commandRuns: commandRuns(task, delivered)
+    commandRuns: commandRuns(task, delivered),
+    extraChecks: regressionChecks(regression),
+    extraDecisions: regressionDecisions(regression)
   });
 }

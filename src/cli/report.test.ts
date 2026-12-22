@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // These tests start many git processes, which is slow on Windows.
-vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
 
 let root: string;
 let outside: string;
@@ -48,7 +48,7 @@ async function cli(...args: string[]): Promise<{ output: string; exitCode: numbe
 
 async function createTask(): Promise<string> {
   const { output } = await cli("task", "create", "--agent", "test", "--scope", "Add subtraction", "--files", "src/**",
-    "--preserve", "add still sums two numbers", "--accept", "node verify.js");
+    "--preserve", "add still sums two numbers", "--accept", "node verify.js", "--behavior-command", "1: 1");
   code = /Approval code: (\S+)/.exec(output)![1];
   return /TASK-\d+/.exec(output)![0];
 }

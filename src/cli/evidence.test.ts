@@ -53,7 +53,7 @@ const cli = (...args: string[]) => cliIn(root, ...args);
 
 async function createTask(...extra: string[]): Promise<{ id: string; code: string; output: string }> {
   const { output } = await cli("task", "create", "--agent", "test", "--scope", "Form", "--files", "src/**,package.json",
-    "--preserve", "Login works", "--accept", "node verify.js", ...extra);
+    "--preserve", "Login works", "--accept", "node verify.js", "--behavior-command", "1: 1", ...extra);
   return { id: /TASK-\d+/.exec(output)?.[0] ?? "", code: /Approval code: (\S+)/.exec(output)?.[1] ?? "", output };
 }
 
@@ -207,6 +207,9 @@ describe("contract record", () => {
   });
 
   it("keeps behavior links and stated reasons, and covers the links with the approval code", async () => {
+    await write("src/login.test.js", "// passes\n");
+    await write("verify.js", "require('./src/login.test.js');\n");
+    commit();
     const plain = await createTask();
     // Two tasks created in the same second would share an id.
     await fs.rm(path.join(root, "AGENT_TASKS.md"));
@@ -220,7 +223,7 @@ describe("contract record", () => {
     expect(result.task.behaviorTests).toEqual([
       { behavior: "Login works", files: ["src/login.test.js", "src/auth/**/*.test.js"], command: "node verify.js" }
     ]);
-    // The user's own link is enough. No claim was made.
+    // The linked test and command are enough. No claim was made.
     expect(result.answers.conditions.met).toContain("Login works");
     expect(result.answers.scopeExceptions).toEqual([{ path: "other.js", problem: "outside_scope", agentReason: "the form loads it" }]);
     expect(result.verdict).toBe("rejected");
