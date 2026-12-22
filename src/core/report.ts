@@ -8,7 +8,7 @@ export type Verdict = "accepted" | "rejected" | "insufficient_evidence";
 /** "missing" means nobody has shown the check to hold or to fail. It is never treated as a pass. */
 export type CheckStatus = "passed" | "failed" | "missing";
 
-export type ReportSection = "scope" | "dependencies" | "change" | "tests" | "behaviors" | "claims" | "acceptance";
+export type ReportSection = "scope" | "dependencies" | "change" | "tests" | "behaviors" | "claims" | "acceptance" | "combined";
 
 export interface ReportCheck {
   id: string;
@@ -341,7 +341,7 @@ const statusLabels: Record<CheckStatus, string> = {
 };
 
 /** Task text comes from an agent, so it must not be able to forge headings, rows or markup. */
-function inline(value: string): string {
+export function inline(value: string): string {
   return value
     .replace(/\s*[\r\n]+\s*/g, " ")
     .replace(/&/g, "&amp;")
@@ -458,5 +458,8 @@ export function renderReportMarkdown(report: DecisionReport): string {
   lines.push("", "## Preserved behaviors", "", ...checkTable("behaviors"));
   lines.push("", "## Completion claims", "", ...checkTable("claims"));
   lines.push("", "## Acceptance commands", "", ...checkTable("acceptance"));
+  if (report.checks.some((check) => check.section === "combined")) {
+    lines.push("", "## Together with work merged in the meantime", "", ...checkTable("combined"));
+  }
   return `${lines.join("\n")}\n`;
 }

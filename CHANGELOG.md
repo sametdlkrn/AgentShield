@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added `combine <branches...> --into <ref>`: merges branches in a temporary copy, runs the acceptance commands of their approved tasks on the result, and separates conflicts that were shown from places that only look related.
+- `check` and `report` accept `--target <ref>`. Work the branch took in from the target no longer counts as part of its change. `report` then also requires that the branch is up to date and that tasks merged in the meantime still pass.
+- Added `task resolve`, which settles a merge conflict in `AGENT_TASKS.md` without mixing task records.
+- The GitHub workflows use `--target` with the default branch.
 - `report --approved` runs the tests from the start of the task on the present code, in a temporary copy, and rejects a change that breaks them. It also rejects removed and skipped tests, and lists loosened ones as suspicions.
 - Breaking: a protected behavior counts as preserved only with a linked test (`--behavior-test` or `--behavior-command`). A passing claim is no longer enough.
 - The decision report opens with five answers: what to decide, which conditions are met, which files went beyond the contract and why, which claims are proven, and which tests ran on the delivered code. JSON output adds `answers`.

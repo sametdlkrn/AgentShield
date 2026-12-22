@@ -5,9 +5,10 @@ import { findApprovedTask, UNMATCHED_APPROVAL } from "./approval";
 import { evidenceStatus, runAcceptanceCommands } from "./claims";
 import { isUnchecked, readContent, contentReader } from "./content";
 import { allowedReason, findAddedDependencies } from "./dependencies";
-import { getGitChanges } from "../git/gitClient";
+import { compareWithTarget, getGitChanges } from "../git/gitClient";
 import { buildReport, CommandRun, DecisionReport, MeasuredChange, ReportEvidence, ReportItem, statedReason } from "./report";
 import { checkRegression, regressionChecks, regressionDecisions } from "./regression";
+import { landedWorkChecks } from "./landedWork";
 import { withIgnoredFiles } from "./ignoredFiles";
 import { matchesAnyPath } from "./pathMatcher";
 import { isContractEdited, listTasks } from "./tasks";
@@ -262,12 +263,18 @@ export async function createReport(
   config: AgentShieldConfig,
   taskId: string | undefined,
   approval?: string,
-  options: { skipIgnoredFiles?: boolean } = {}
+  options: { skipIgnoredFiles?: boolean; target?: string } = {}
 ): Promise<DecisionReport> {
   const recorded = await selectTask(root, config, taskId, approval);
   const record = recordEvidence(recorded, approval !== undefined);
+  const position = options.target !== undefined && recorded.baseCommit
+    ? await compareWithTarget(root, recorded.baseCommit, options.target)
+    : undefined;
+  // Work that came in from the target belongs to other tasks, so this one is measured from the newest commit both have.
+  const measured: AgentTask = position ? { ...recorded, baseCommit: position.baseCommit } : recorded;
   // An edited record fails the report anyway.
-  const task = approval !== undefined && record.status === "passed" ? await withFreshEvidence(root, config, recorded) : recorded;
+  const run = approval !== undefined && record.status === "passed";
+  const task = run ? await withFreshEvidence(root, config, measured) : measured;
   const { change, changedPaths, reason } = await measureChange(root, config, task, Boolean(options.skipIgnoredFiles));
   // The original tests run on copies, and only when the commands themselves were allowed to run.
   const regression = await checkRegression(root, task, {
@@ -276,8 +283,11 @@ export async function createReport(
       return { text, tests: link?.files ?? [], command: link?.command };
     }),
     changedPaths,
-    run: task !== recorded
+    run
   });
+  const combined = position && options.target !== undefined
+    ? await landedWorkChecks(root, { ...task, baseCommit: recorded.baseCommit }, position, options.target, { changedPaths: changedPaths ?? [], run })
+    : [];
   if (change) {
     // Read last. If a file changed since the commands ran, their results no longer match this digest and do not count.
     const contentDigest = await readContent(root, config, task).catch(() => undefined);
@@ -292,7 +302,7 @@ export async function createReport(
 
   return buildReport({
     generatedAt: new Date().toISOString(),
-    task,
+    task: { ...task, baseCommit: recorded.baseCommit },
     protectedPaths: config.protectedPaths,
     record,
     change,
@@ -308,7 +318,7 @@ export async function createReport(
     claims: task.claims?.map((claim) => ({ text: claim.text, evidence: claimEvidence(task, claim, delivered) })),
     acceptance: items(task.acceptanceCommands, (command) => commandEvidence(task, command, delivered)),
     commandRuns: commandRuns(task, delivered),
-    extraChecks: regressionChecks(regression),
+    extraChecks: [...regressionChecks(regression), ...combined],
     extraDecisions: regressionDecisions(regression)
   });
 }

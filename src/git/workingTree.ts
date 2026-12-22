@@ -10,6 +10,13 @@ export interface GitRunner {
   (args: string[], input?: string): Promise<string>;
 }
 
+/** A git command that exited with an error. Some commands, such as merge-tree, still print a result. */
+export class GitError extends Error {
+  constructor(message: string, readonly exitCode: number | null, readonly output: string) {
+    super(message);
+  }
+}
+
 function createRunner(root: string, env: NodeJS.ProcessEnv): GitRunner {
   return (args, input = "") => new Promise((resolve, reject) => {
     const child = spawn("git", args, { cwd: root, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
@@ -24,7 +31,8 @@ function createRunner(root: string, env: NodeJS.ProcessEnv): GitRunner {
       if (code === 0) {
         resolve(Buffer.concat(output).toString("utf8"));
       } else {
-        reject(new Error(Buffer.concat(errors).toString("utf8").trim() || `git ${args[0]} exited with code ${code}`));
+        const message = Buffer.concat(errors).toString("utf8").trim() || `git ${args[0]} exited with code ${code}`;
+        reject(new GitError(message, code, Buffer.concat(output).toString("utf8")));
       }
     });
     child.stdin.end(input);

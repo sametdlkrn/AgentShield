@@ -185,7 +185,7 @@ export async function checkChanges(
   root: string,
   config: AgentShieldConfig,
   approvals: string[] = [],
-  options: { skipIgnoredFiles?: boolean } = {}
+  options: { skipIgnoredFiles?: boolean; target?: string } = {}
 ): Promise<CheckResult> {
   const recorded = await listTasks(root);
   const codes = approvals.map(normalizeApprovalCode);
@@ -196,7 +196,8 @@ export async function checkChanges(
     : recorded;
   const gitChanges = await getGitChanges(
     root,
-    tasks.flatMap((task) => (task.status === "active" && task.baseCommit ? [task.baseCommit] : []))
+    tasks.flatMap((task) => (task.status === "active" && task.baseCommit ? [task.baseCommit] : [])),
+    options.target
   );
   const active = tasks.filter((task) => task.status === "active");
   let allChanges = gitChanges.changedFiles;
