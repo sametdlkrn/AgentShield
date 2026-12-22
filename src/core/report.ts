@@ -34,6 +34,8 @@ export interface MeasuredChange {
   files: ChangedFile[];
   /** Changed files left out of the checks: ignorePaths matches and files AgentShield writes itself. */
   uncheckedFiles: string[];
+  /** False when protected files that git ignores, such as .env, were not compared. */
+  ignoredFilesChecked: boolean;
 }
 
 /**
@@ -90,7 +92,7 @@ function scopeChecks(input: ReportInput): ReportCheck[] {
   const checks: ReportCheck[] = [{
     id: "scope.record",
     section: "scope",
-    title: "Task record is unchanged since it was created",
+    title: "Task record is the one you approved",
     ...input.record
   }, {
     id: "scope.defined",
@@ -151,6 +153,7 @@ function changeChecks(input: ReportInput): ReportCheck[] {
       detail: input.changeMissingReason ?? "The task record holds no starting commit."
     }];
   }
+  const ignoredNote = change.ignoredFilesChecked ? "" : " Protected files that git ignores, such as .env, were not checked.";
   const uncommitted = change.files.filter((file) => !file.committedOnly).length;
   return [{
     id: "change.measured",
@@ -158,8 +161,8 @@ function changeChecks(input: ReportInput): ReportCheck[] {
     title: "Change is measured from the task's starting commit",
     status: change.files.length ? "passed" : "missing",
     detail: change.files.length
-      ? `${change.files.length} file(s) changed since ${change.baseCommit.slice(0, 12)}, ${uncommitted} of them with uncommitted changes. HEAD is ${change.headCommit.slice(0, 12)}.`
-      : `No file changed since ${change.baseCommit.slice(0, 12)}, so there is nothing to accept.`
+      ? `${change.files.length} file(s) changed since ${change.baseCommit.slice(0, 12)}, ${uncommitted} of them with uncommitted changes. HEAD is ${change.headCommit.slice(0, 12)}.${ignoredNote}`
+      : `No file changed since ${change.baseCommit.slice(0, 12)}, so there is nothing to accept.${ignoredNote}`
   }];
 }
 

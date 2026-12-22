@@ -1,7 +1,7 @@
 import path from "node:path";
-import simpleGit, { SimpleGit } from "simple-git";
+import { simpleGit, SimpleGit } from "simple-git";
 import { ChangedFile } from "../core/types";
-import { toPosixPath } from "../utils/paths";
+import { GitRunner, listHiddenUntracked, withHonestGit } from "./workingTree";
 
 export interface GitChangeSet {
   isGitRepo: boolean;
@@ -10,11 +10,6 @@ export interface GitChangeSet {
   baseCommit: string | null;
   changedFiles: ChangedFile[];
   diffText: string;
-}
-
-function normalizeStatus(index: string, workingTree: string): string {
-  const value = `${index}${workingTree}`.trim();
-  return value || "M";
 }
 
 function errorMessage(error: unknown): string {
@@ -39,11 +34,10 @@ function toProjectPaths(files: ChangedFile[], prefix: string): ChangedFile[] {
   return prefix ? files.map((file) => ({ ...file, path: path.posix.relative(prefix, file.path) })) : files;
 }
 
-async function resolveBaseCommit(git: SimpleGit, baseCommit: string): Promise<string> {
+async function resolveBaseCommit(git: GitRunner, baseCommit: string): Promise<string> {
   // The value comes from an editable markdown file. Accept only a SHA so it can never act as a git option.
   if (/^[0-9a-f]{7,64}$/i.test(baseCommit)) {
-    const resolved = await git
-      .raw(["rev-parse", "--verify", "--quiet", `${baseCommit}^{commit}`])
+    const resolved = await git(["rev-parse", "--verify", "--quiet", `${baseCommit}^{commit}`])
       .then((value) => value.trim(), () => "");
     if (resolved) {
       return resolved;
@@ -56,7 +50,7 @@ async function resolveBaseCommit(git: SimpleGit, baseCommit: string): Promise<st
 }
 
 /** Returns the commit that covers every given base: the base itself, or the common ancestor of several. */
-async function findCommonBase(git: SimpleGit, baseCommits: string[]): Promise<string | null> {
+async function findCommonBase(git: GitRunner, baseCommits: string[]): Promise<string | null> {
   if (!baseCommits.length) {
     return null;
   }
@@ -66,23 +60,38 @@ async function findCommonBase(git: SimpleGit, baseCommits: string[]): Promise<st
     return unique[0];
   }
 
-  const common = await git.raw(["merge-base", "--octopus", ...unique]).then((value) => value.trim(), () => "");
+  const common = await git(["merge-base", "--octopus", ...unique]).then((value) => value.trim(), () => "");
   if (!common) {
     throw new Error("Active tasks start from unrelated commits. Complete one of them before checking changes.");
   }
   return common;
 }
 
+interface StatusEntry {
+  path: string;
+  code: string;
+}
+
+async function readStatus(git: GitRunner): Promise<StatusEntry[]> {
+  const output = await git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=none"]);
+  return output.split("\0").filter(Boolean).map((entry) => ({ path: entry.slice(3), code: entry.slice(0, 2).trim() }));
+}
+
 // Renames are reported as a deletion plus an addition so that moving a protected file away stays visible.
-async function collectChangesSince(git: SimpleGit, base: string): Promise<ChangedFile[]> {
-  const diff = ["diff", "--no-renames", "--no-ext-diff", "-z"];
-  const [nameStatus, numstat, status] = await Promise.all([
-    git.raw([...diff, "--name-status", base]),
-    git.raw([...diff, "--numstat", base]),
-    git.status()
+async function collectChangesSince(git: GitRunner, ordinary: GitRunner, base: string): Promise<ChangedFile[]> {
+  const diff = ["diff", "--no-renames", "--no-ext-diff", "--no-relative", "--ignore-submodules=none", "-z"];
+  const [nameStatus, numstat, visible, hiddenUntracked, ordinaryStatus] = await Promise.all([
+    git([...diff, "--name-status", base]),
+    git([...diff, "--numstat", base]),
+    readStatus(git),
+    listHiddenUntracked(git, base),
+    readStatus(ordinary)
   ]);
 
-  const uncommitted = new Set(status.files.flatMap((file) => [file.path, file.from ?? ""]).map(toPosixPath));
+  const status = [...visible, ...hiddenUntracked.map((file) => ({ path: file, code: "??" }))];
+  const uncommitted = new Set(status.map((file) => file.path));
+  const shown = new Set(ordinaryStatus.map((file) => file.path));
+  const isHidden = (file: string) => (uncommitted.has(file) && !shown.has(file) ? { hiddenFromGit: true } : {});
   const stats = new Map<string, { additions: number; deletions: number }>();
   for (const entry of numstat.split("\0").filter(Boolean)) {
     const [additions, deletions, ...file] = entry.split("\t");
@@ -90,11 +99,7 @@ async function collectChangesSince(git: SimpleGit, base: string): Promise<Change
     stats.set(file.join("\t"), { additions: Number(additions) || 0, deletions: Number(deletions) || 0 });
   }
 
-  const conflicts = new Map(
-    status.files
-      .map((file) => [toPosixPath(file.path), normalizeStatus(file.index, file.working_dir)] as const)
-      .filter(([, code]) => isConflicted(code))
-  );
+  const conflicts = new Map(status.filter((file) => isConflicted(file.code)).map((file) => [file.path, file.code]));
   const changed = new Map<string, ChangedFile>();
   const fields = nameStatus.split("\0");
   for (let i = 0; i + 1 < fields.length; i += 2) {
@@ -105,22 +110,22 @@ async function collectChangesSince(git: SimpleGit, base: string): Promise<Change
       additions: stats.get(file)?.additions ?? 0,
       deletions: stats.get(file)?.deletions ?? 0,
       isDeleted: fields[i] === "D",
-      committedOnly: !uncommitted.has(file)
+      committedOnly: !uncommitted.has(file),
+      ...isHidden(file)
     });
   }
 
   // Untracked files, and edits that differ from HEAD but match the base, are missing from the diff above.
-  for (const file of status.files) {
-    const projectPath = toPosixPath(file.path);
-    if (!changed.has(projectPath)) {
-      const statusCode = normalizeStatus(file.index, file.working_dir);
-      changed.set(projectPath, {
-        path: projectPath,
-        status: statusCode,
+  for (const file of status) {
+    if (!changed.has(file.path)) {
+      changed.set(file.path, {
+        path: file.path,
+        status: file.code,
         additions: 0,
         deletions: 0,
-        isDeleted: statusCode.includes("D"),
-        committedOnly: false
+        isDeleted: file.code.includes("D"),
+        committedOnly: false,
+        ...isHidden(file.path)
       });
     }
   }
@@ -137,55 +142,22 @@ export async function getGitChanges(root: string, baseCommit?: string | string[]
   let isRepo = false;
 
   try {
-    const git = simpleGit(root);
-    isRepo = await git.checkIsRepo();
+    isRepo = await simpleGit(root).checkIsRepo();
     if (!isRepo) {
       return { isGitRepo: false, baseCommit: null, changedFiles: [], diffText: "" };
     }
 
-    const prefix = await projectPrefix(git);
-    const base = await findCommonBase(git, [baseCommit ?? []].flat());
-    if (base) {
-      const [files, diffText] = await Promise.all([collectChangesSince(git, base), git.diff([base])]);
+    const prefix = await projectPrefix(simpleGit(root));
+    return await withHonestGit(root, async (git, ordinary) => {
+      const base = await findCommonBase(git, [baseCommit ?? []].flat());
+      const head = () => git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).then((value) => value.trim());
+      const from = base ?? await head().catch(async () => (await git(["hash-object", "-t", "tree", "--stdin"])).trim());
+      const [files, diffText] = await Promise.all([
+        collectChangesSince(git, ordinary, from),
+        git(["diff", "--no-ext-diff", "--no-relative", from])
+      ]);
       return { isGitRepo: true, baseCommit: base, changedFiles: toProjectPaths(files, prefix), diffText };
-    }
-
-    const [status, unstagedSummary, stagedSummary, diffText, stagedDiffText] = await Promise.all([
-      git.status(),
-      git.diffSummary(),
-      git.diffSummary(["--cached"]),
-      git.diff(),
-      git.diff(["--cached"])
-    ]);
-
-    const statByFile = new Map<string, { additions: number; deletions: number }>();
-    for (const file of [...unstagedSummary.files, ...stagedSummary.files]) {
-      const key = toPosixPath(file.file);
-      const existing = statByFile.get(key) ?? { additions: 0, deletions: 0 };
-      existing.additions += "insertions" in file ? file.insertions : 0;
-      existing.deletions += "deletions" in file ? file.deletions : 0;
-      statByFile.set(key, existing);
-    }
-
-    const changedFiles = status.files.map((file) => {
-      const projectPath = toPosixPath(file.path);
-      const stats = statByFile.get(projectPath) ?? { additions: 0, deletions: 0 };
-      const statusCode = normalizeStatus(file.index, file.working_dir);
-      return {
-        path: projectPath,
-        status: statusCode,
-        additions: stats.additions,
-        deletions: stats.deletions,
-        isDeleted: statusCode.includes("D")
-      };
     });
-
-    return {
-      isGitRepo: true,
-      baseCommit: null,
-      changedFiles: toProjectPaths(changedFiles, prefix),
-      diffText: [stagedDiffText, diffText].filter(Boolean).join("\n")
-    };
   } catch (error) {
     return { isGitRepo: isRepo, baseCommit: null, gitError: errorMessage(error), changedFiles: [], diffText: "" };
   }
@@ -227,7 +199,10 @@ export async function revertToHead(root: string, files: ChangedFile[]): Promise<
     } else if (isConflicted(file.status)) {
       result.skipped.push({ path: file.path, reason: "merge conflict, resolve it first" });
     } else if (!committed.has(repoPath)) {
-      result.skipped.push({ path: file.path, reason: "new file, no committed version to restore" });
+      result.skipped.push({
+        path: file.path,
+        reason: file.ignoredByGit ? "ignored by git, no committed version to restore" : "new file, no committed version to restore"
+      });
     } else {
       result.reverted.push(file.path);
       restore.push(repoPath);
@@ -235,6 +210,9 @@ export async function revertToHead(root: string, files: ChangedFile[]): Promise<
   }
 
   if (restore.length) {
+    // Checkout skips a file that is flagged in the index, or that has the size and time git remembered,
+    // so drop those index entries first. Checkout writes them back.
+    await git.raw(["update-index", "--force-remove", "--", ...restore]);
     // Literal pathspecs: a name such as [id].ts must not match other files.
     await git.raw(["--literal-pathspecs", "checkout", "HEAD", "--", ...restore]);
   }

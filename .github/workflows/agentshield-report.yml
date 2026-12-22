@@ -1,0 +1,64 @@
+name: AgentShield report
+
+# Runs the acceptance commands, and so code from the pull request. That is why it uses pull_request, with no
+# write access or secrets. A pull request can change this file; "AgentShield scope" then reports it as out of scope.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: AgentShield report
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NO_COLOR: "1"
+    steps:
+      - name: Get AgentShield from the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Build AgentShield
+        working-directory: trusted
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+
+      - name: Get the pull request
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install the project
+        working-directory: pr
+        run: npm ci
+
+      - name: Build the decision report
+        env:
+          APPROVALS: ${{ vars.AGENTSHIELD_APPROVALS }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          codes=$(bash trusted/.github/scripts/approval-codes.sh)
+          # The approval settings are not passed on to the acceptance commands.
+          unset APPROVALS
+          result=0
+          while IFS= read -r code; do
+            node trusted/dist/cli.js -C pr report --require-accepted --skip-ignored-files --approved "$code" \
+              < /dev/null | tee -a "$GITHUB_STEP_SUMMARY" || result=1
+          done <<< "$codes"
+          exit "$result"
+        shell: bash
