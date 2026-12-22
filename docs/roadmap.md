@@ -25,3 +25,4 @@
 - Pull request comments.
 - Organization-level dashboards.
 - SaaS billing and seats.
+- Pull request checks verified on GitHub.
