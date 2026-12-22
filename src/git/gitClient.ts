@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
+import fs from "fs-extra";
 import { simpleGit, SimpleGit } from "simple-git";
 import { ChangedFile } from "../core/types";
 import { GitRunner, listHiddenUntracked, withHonestGit } from "./workingTree";
@@ -161,6 +163,61 @@ export async function getGitChanges(root: string, baseCommit?: string | string[]
   } catch (error) {
     return { isGitRepo: isRepo, baseCommit: null, gitError: errorMessage(error), changedFiles: [], diffText: "" };
   }
+}
+
+/**
+ * Digest of every file in the repository as it is on disk now, apart from excluded and ignored ones. The same files give
+ * the same digest before and after a commit, and in another clone, because git's line ending rules are applied first.
+ */
+export async function getContentDigest(
+  root: string,
+  baseCommit: string | null,
+  exclude: (projectPath: string) => boolean
+): Promise<string> {
+  const prefix = await projectPrefix(simpleGit(root));
+  return withHonestGit(root, async (git, _ordinary, topLevel) => {
+    const readIndex = async () => new Map((await git(["ls-files", "--stage", "-z"])).split("\0").filter(Boolean).map((entry) => {
+      const tab = entry.indexOf("\t");
+      return [entry.slice(tab + 1), entry.slice(0, tab)] as const;
+    }));
+    const base = baseCommit ? await resolveBaseCommit(git, baseCommit) : "HEAD";
+    const included = (file: string) => !exclude(prefix ? path.posix.relative(prefix, file) : file);
+    const [index, status, hidden] = await Promise.all([readIndex(), readStatus(git), listHiddenUntracked(git, base)]);
+
+    const present: string[] = [];
+    const gone: string[] = [];
+    for (const file of new Set([...status.map((entry) => entry.path), ...hidden])) {
+      if (!included(file)) {
+        continue;
+      }
+      const stat = await fs.lstat(path.join(topLevel, file)).catch(() => undefined);
+      const recorded = index.get(file);
+      if (stat?.isDirectory() && (!recorded || recorded.startsWith("160000"))) {
+        throw new Error(`"${file}" is a separate git repository with changes of its own, so the exact version cannot be determined.`);
+      }
+      (stat && !stat.isDirectory() ? present : gone).push(file);
+    }
+    const update = (option: string[], files: string[]) =>
+      files.length ? git(["update-index", ...option, "-z", "--stdin"], `${files.join("\0")}\0`) : undefined;
+    await update(["--force-remove"], gone);
+    await update(["--add", "--replace"], present);
+
+    const files = [...await readIndex()].filter(([file]) => included(file)).sort(([a], [b]) => (a < b ? -1 : 1));
+    return `sha256:${createHash("sha256").update(JSON.stringify(files)).digest("hex")}`;
+  });
+}
+
+/** Contents of project files at a commit, or at HEAD without one. Files that did not exist there are left out. */
+export async function readFilesAtCommit(root: string, commit: string | null, files: string[]): Promise<Map<string, string>> {
+  const prefix = await projectPrefix(simpleGit(root));
+  return withHonestGit(root, async (git) => {
+    const from = commit ? await resolveBaseCommit(git, commit) : "HEAD";
+    const contents = await Promise.all(files.map(async (file): Promise<[string, string][]> => {
+      const content = await git(["cat-file", "blob", `${from}:${path.posix.normalize(`${prefix}${file}`)}`]).catch(() => undefined);
+      return content === undefined ? [] : [[file, content]];
+    }));
+    return new Map(contents.flat());
+  });
 }
 
 export interface RevertResult {

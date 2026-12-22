@@ -135,8 +135,10 @@ describe("report command", () => {
     await cli("task", "complete", id, ...claims);
     expect((await report(id)).report.verdict).toBe("accepted");
 
-    const later = new Date(Date.now() + 60_000);
-    await fs.utimes(path.join(root, "src/math.js"), later, later);
+    // The old file time is restored, so only the content shows the change.
+    const { atime, mtime } = await fs.stat(path.join(root, "src/math.js"));
+    await write("src/math.js", `${working}// later\n`);
+    await fs.utimes(path.join(root, "src/math.js"), atime, mtime);
     code = "";
     const result = await report(id);
     expect(result.report.verdict).toBe("insufficient_evidence");

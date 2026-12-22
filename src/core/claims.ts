@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { ClaimStatus, CommandEvidence, TaskClaim } from "./types";
+import { ClaimStatus, CommandEvidence, StatedReason, TaskClaim } from "./types";
 
 // "Not executable" and "not found": 126 and 127 in POSIX shells, 9009 from Windows batch files.
 // cmd.exe itself exits with 1 for a missing command, so on Windows that counts as a failed command.
@@ -42,16 +42,25 @@ function runCommand(root: string, command: string, output: "inherit" | "stderr")
   });
 }
 
-/** Runs the commands stored in the user's task record, in order. "stderr" keeps their output out of a report on stdout. */
+/**
+ * Runs the commands stored in the user's task record, in order. "stderr" keeps their output out of a report on stdout.
+ * `readContent` returns the digest of the project files. It is read around each command, so a result is tied to a
+ * version of the code only when that code stayed the same during the run.
+ */
 export async function runAcceptanceCommands(
   root: string,
   commands: string[],
-  output: "inherit" | "stderr" = "inherit"
+  output: "inherit" | "stderr" = "inherit",
+  readContent: () => Promise<string | undefined> = async () => undefined
 ): Promise<CommandEvidence[]> {
   const evidence: CommandEvidence[] = [];
+  let before = commands.length ? await readContent() : undefined;
   for (const command of commands) {
     const exitCode = await runCommand(root, command, output);
-    evidence.push({ command, exitCode, ranAt: new Date().toISOString() });
+    const ranAt = new Date().toISOString();
+    const after = await readContent();
+    evidence.push({ command, exitCode, ranAt, ...(after && after === before ? { contentDigest: after } : {}) });
+    before = after;
   }
   return evidence;
 }
@@ -89,14 +98,38 @@ export function parseClaims(items: string[], evidence: CommandEvidence[]): TaskC
 }
 
 export function renderEvidence(evidence: CommandEvidence[]): string[] {
-  return evidence.map((item, index) => `${index + 1}: exit ${item.exitCode ?? "none"} at ${item.ranAt}: ${item.command}`);
+  return evidence.map((item, index) =>
+    `${index + 1}: exit ${item.exitCode ?? "none"} at ${item.ranAt}${item.contentDigest ? ` on ${item.contentDigest}` : ""}: ${item.command}`);
 }
 
 export function parseEvidence(items: string[]): CommandEvidence[] {
   return items.flatMap((item) => {
-    const match = item.match(/^\d+: exit (-?\d+|none) at (\S+): (.+)$/);
+    const match = item.match(/^\d+: exit (-?\d+|none) at (\S+)(?: on (sha256:[0-9a-f]{64}))?: (.+)$/);
     return match
-      ? [{ command: match[3], exitCode: match[1] === "none" ? null : Number(match[1]), ranAt: match[2] }]
+      ? [{
+        command: match[4],
+        exitCode: match[1] === "none" ? null : Number(match[1]),
+        ranAt: match[2],
+        ...(match[3] ? { contentDigest: match[3] } : {})
+      }]
       : [];
   });
+}
+
+/** Reads "subject: text", for example "zod: validates the form". */
+export function parseReason(value: string): StatedReason | undefined {
+  const match = singleLine(value).match(/^(.+?): (.+)$/);
+  return match ? { subject: match[1], text: match[2] } : undefined;
+}
+
+export function requireReason(value: string, option: string): StatedReason {
+  const reason = parseReason(value);
+  if (!reason) {
+    throw new Error(`${option} "${value}" has no reason. Write it as "<name>: <reason>".`);
+  }
+  return reason;
+}
+
+export function renderReasons(reasons: StatedReason[]): string[] {
+  return reasons.map((reason) => `${reason.subject}: ${reason.text}`);
 }

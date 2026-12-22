@@ -25,6 +25,8 @@ Two workflows check each pull request with the AgentShield version on the defaul
    A branch with several tasks gets one line for each. Remove the lines after the merge.
 3. When the work is done, run `agentshield task complete` with the claims, and commit `AGENT_TASKS.md` with the change.
 
+If you decide to allow something the contract did not, create a new task with `agentshield task create --replaces <approval code>` and the wider options, run `task complete` for it, and commit `AGENT_TASKS.md`. Then put the new code in the variable in place of the old one and run the checks again.
+
 A branch without a line fails both checks, and so does a pull request from a fork.
 
 ## What this does not cover

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The decision report opens with five answers: what to decide, which conditions are met, which files went beyond the contract and why, which claims are proven, and which tests ran on the delivered code. JSON output adds `answers`.
+- Acceptance results are tied to a digest of the project's files instead of file times. Breaking: results recorded earlier no longer count in a report without `--approved`; run `task complete` again.
+- An added dependency fails `check --fail-on-risk` and is never `accepted` unless the task allows it with `--allow-dependency "<name>: <reason>"`.
+- `task complete --reason "<file or dependency>: <reason>"` records why the agent went beyond the contract. It is shown as unverified.
+- `task create --replaces <code>` changes an approved contract and keeps its starting point.
+- `task create --behavior-test` and `--behavior-command` link a protected behavior to test files and to an acceptance command.
 - Added `report <taskId>`: a JSON or Markdown decision report for one task, with the verdict `accepted`, `rejected`, or `insufficient_evidence`.
 - A changed file outside the active task scope is now at least `MEDIUM` and fails `check --fail-on-risk`.
 - `check --fail-on-risk` exits with code `1` when git fails or the folder is not a git repository. JSON output adds `verified`, `passed`, and `gitError`; `risk` and `score` are `null` for an unchecked result.

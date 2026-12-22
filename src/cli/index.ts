@@ -7,14 +7,15 @@ import { Command } from "commander";
 import pc from "picocolors";
 import { simpleGit } from "simple-git";
 import { loadConfig, writeDefaultConfig } from "../config/config";
-import { approvalCode } from "../core/approval";
+import { approvalCode, findApprovedTask, UNMATCHED_APPROVAL } from "../core/approval";
 import { runAdvancedAnalyzer } from "../core/advancedAnalyzer";
-import { completionExitCode } from "../core/claims";
+import { completionExitCode, requireReason } from "../core/claims";
 import { scanProject, writeContext } from "../core/projectScanner";
 import { renderReportMarkdown } from "../core/report";
 import { ApprovalError, createReport } from "../core/reportCollector";
 import { checkChanges, failOnRiskExitCode, isCheckPassing, isVerified } from "../core/risk";
 import { detectTaskOverlaps, ensureTasksFile, createTask, listTasks, verifyAndCompleteTask } from "../core/tasks";
+import { BehaviorTest } from "../core/types";
 import { getGitChanges, revertToHead } from "../git/gitClient";
 import { normalizeRoot } from "../utils/paths";
 import {
@@ -89,6 +90,7 @@ function serializeCheckResult(result: Awaited<ReturnType<typeof checkChanges>>):
     editedTaskIds: result.editedTaskIds,
     unmatchedApprovals: result.unmatchedApprovals,
     ignoredFilesChecked: result.ignoredFilesChecked,
+    unapprovedDependencies: result.unapprovedDependencies,
     changedFiles: result.changedFiles,
     findings: result.findings,
     protectedWarnings: result.protectedWarnings,
@@ -219,6 +221,36 @@ async function analyze(root: string, useAi: boolean): Promise<void> {
 
 const collect = (value: string, previous: string[]): string[] => [...previous, value];
 
+/** Reads "2: value" options that point at the second item of another option. */
+function numbered(values: string[], option: string, count: number): [index: number, value: string][] {
+  return values.map((value) => {
+    const match = value.match(/^\s*(\d+)\s*:\s*(\S.*)$/);
+    const index = match ? Number(match[1]) - 1 : -1;
+    if (!match || index < 0 || index >= count) {
+      throw new Error(`${option} "${value}" must start with the number of a --preserve behavior, for example "1: ...".`);
+    }
+    return [index, match[2].trim()];
+  });
+}
+
+function linkBehaviorTests(behaviors: string[], commands: string[], files: string[], links: string[]): BehaviorTest[] {
+  const fileLinks = numbered(files, "--behavior-test", behaviors.length);
+  const commandLinks = new Map(numbered(links, "--behavior-command", behaviors.length).map(([index, value]) => {
+    const command = /^\d+$/.test(value) ? commands[Number(value) - 1] : undefined;
+    if (command === undefined) {
+      throw new Error(`--behavior-command "${index + 1}: ${value}" must end with the number of an --accept command.`);
+    }
+    return [index, command];
+  }));
+  return behaviors.flatMap((behavior, index) => {
+    const patterns = fileLinks.filter(([item]) => item === index).flatMap(([, value]) => value.split(",").map((item) => item.trim()).filter(Boolean));
+    const command = commandLinks.get(index);
+    return patterns.length || command !== undefined
+      ? [{ behavior, files: patterns, ...(command === undefined ? {} : { command }) }]
+      : [];
+  });
+}
+
 const program = new Command();
 
 program
@@ -314,25 +346,45 @@ task
   .requiredOption("--files <patterns>", "Comma-separated allowed file globs")
   .option("--preserve <behavior>", "Behavior that must keep working (repeatable)", collect, [])
   .option("--accept <command>", "Command that must pass before the task is done (repeatable)", collect, [])
+  .option("--behavior-test <link>", "Test files for a behavior, e.g. \"1: src/auth/**/*.test.ts\" for the first --preserve (repeatable)", collect, [])
+  .option("--behavior-command <link>", "Acceptance command that tests a behavior, e.g. \"1: 2\" for the first --preserve and second --accept (repeatable)", collect, [])
+  .option("--allow-dependency <dependency>", "Dependency the agent may add, with the reason, e.g. \"zod: validates the form\" (repeatable)", collect, [])
+  .option("--replaces <code>", "Approval code of an earlier task; the new task keeps its starting point, so the work done since then is still measured")
   .option("--summary <summary>", "Task summary", "")
   .description("Create an active task")
   .action((options) => run(async () => {
     const root = normalizeRoot(program.opts().cwd);
     const config = await loadConfig(root);
+    const replaced = options.replaces && findApprovedTask(await listTasks(root), config, options.replaces);
+    if (options.replaces && !replaced) {
+      throw new Error(UNMATCHED_APPROVAL);
+    }
+    const clean = (values: string[]) => values.map((value) => value.replace(/\s+/g, " ").trim()).filter(Boolean);
+    const behaviors = clean(options.preserve);
+    const commands = options.accept.map((value: string) => value.trim()).filter(Boolean);
     const created = await createTask(root, {
       agentName: options.agent,
       scope: options.scope,
       summary: options.summary,
       allowedFiles: String(options.files).split(",").map((item) => item.trim()).filter(Boolean),
-      protectedBehaviors: options.preserve,
-      acceptanceCommands: options.accept
-    }, config);
+      protectedBehaviors: behaviors,
+      acceptanceCommands: commands,
+      behaviorTests: linkBehaviorTests(behaviors, commands, options.behaviorTest, options.behaviorCommand),
+      allowedDependencies: options.allowDependency.map((value: string) => {
+        const { subject, text } = requireReason(value, "--allow-dependency");
+        return { name: subject, reason: text };
+      })
+    }, config, replaced);
     heading("AgentShield Task Created");
     console.log(`Task: ${created.id}`);
     console.log(`Allowed files: ${created.allowedFiles.join(", ")}`);
     console.log(`Base commit: ${created.baseCommit ?? "(none)"}`);
     console.log(`Protected behaviors: ${created.protectedBehaviors.length}`);
     console.log(`Acceptance commands: ${created.acceptanceCommands.length}`);
+    console.log(`Allowed new dependencies: ${created.allowedDependencies?.map((item) => item.name).join(", ") || "none"}`);
+    if (replaced) {
+      console.log(`Replaces: ${replaced.id}. Use only the new code from now on.`);
+    }
     if (!created.baseCommit) {
       console.log(pc.yellow("No commit found. Committed changes will not be measured for this task."));
     }
@@ -355,10 +407,14 @@ task
   .command("complete")
   .argument("<taskId>", "Task id")
   .option("--claim <claim>", "Completion claim; prefix with an acceptance command number to link it, e.g. \"1: All tests pass\" (repeatable)", collect, [])
+  .option("--reason <reason>", "Why a file outside the scope or a new dependency was needed, e.g. \"src/api.ts: the form calls it\"; shown as the agent's word, not as evidence (repeatable)", collect, [])
   .description("Run the task's acceptance commands, check completion claims, and close the task if every command passes")
   .action((taskId, options) => run(async () => {
     const root = normalizeRoot(program.opts().cwd);
-    const result = await verifyAndCompleteTask(root, taskId, options.claim);
+    const result = await verifyAndCompleteTask(root, taskId, options.claim, {
+      config: await loadConfig(root),
+      reasons: options.reason.map((value: string) => requireReason(value, "--reason"))
+    });
     heading("AgentShield Task Complete");
     if (!result) {
       console.log(`Task not found: ${taskId}`);
