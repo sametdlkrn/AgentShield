@@ -157,6 +157,86 @@ describe("combine", () => {
   });
 });
 
+describe("premerge", () => {
+  async function premerge(branch: string, lines: string[]): Promise<{ result: any; exitCode: number }> {
+    git("switch", "-q", "main");
+    const { output, exitCode } = await cli("premerge", branch, "--into", "main", "--approvals", await approvals(lines), "--json");
+    return { result: JSON.parse(output), exitCode };
+  }
+
+  /** Inside .git, so that it does not count as uncommitted work. */
+  async function approvals(lines: string[]): Promise<string> {
+    await write(".git/approvals.txt", `${lines.join("\r\n")}\r\n`);
+    return path.join(root, ".git/approvals.txt");
+  }
+
+  const line = ({ name, code }: Branch) => `${name} ${code}`;
+  const verdicts = (result: any) => Object.fromEntries(result.pairs.map((pair: any) => [pair.branch, pair.verdict]));
+
+  it("tries a branch with each other open branch and blames only the one that breaks it", async () => {
+    const [cents, sum, hello] = [await toCents(), await total(), await greeting()];
+    git("branch", "unplanned", hello.name);
+    const lines = [line(cents), line(sum), line(hello), "gone 7KQ2-9XWM-4T8C-P13N"];
+
+    const broken = await premerge(sum.name, lines);
+    expect(broken.exitCode).toBe(2);
+    expect(verdicts(broken.result)).toEqual({ cents: "conflict", greeting: "compatible" });
+    expect(broken.result.pairs[0].conflicts.map((check: any) => check.title)).toEqual(["total (Work on total): node test/total.test.js"]);
+    expect(broken.result.unchecked).toEqual(["unplanned"]);
+    expect(broken.result.notes).toEqual([expect.stringContaining("gone")]);
+
+    // The other two break each other, which says nothing about this one.
+    const fine = await premerge(hello.name, lines);
+    expect(verdicts(fine.result)).toEqual({ cents: "compatible", total: "compatible" });
+    expect(fine.exitCode).toBe(0);
+
+    // A merged branch is part of the target and is not tried again. It now breaks total without any help from greeting.
+    git("merge", "-q", cents.name);
+    const later = await premerge(hello.name, lines);
+    expect(verdicts(later.result)).toEqual({ total: "insufficient_evidence" });
+    expect(later.exitCode).toBe(1);
+    expect(git("status", "--porcelain")).toBe("");
+  });
+
+  it("does not fail a branch for what is wrong with another one alone", async () => {
+    const hello = await greeting();
+    const euro = await agentBranch("euro", "src/price.js", () => write("src/price.js", "exports.price = () => 7;\n"), "--accept", "node src/price.js");
+    git("switch", "-q", "main");
+    await write("src/price.js", "exports.price = () => 6;\n");
+    git("commit", "-qam", "new price");
+    const { result, exitCode } = await premerge(hello.name, [line(hello), line(euro), "euro 7KQ2-9XWM-4T8C-P13N"]);
+    expect(verdicts(result)).toEqual({ euro: "insufficient_evidence" });
+    expect(result.pairs[0].conflicts).toEqual([]);
+    expect(result.pairs[0].open.map((check: any) => check.title)).toContain("euro merges into main");
+    expect(exitCode).toBe(1);
+  });
+
+  it("does not take a package that is not installed for a conflict", async () => {
+    // Like a type check of the whole project: it needs the packages of every file.
+    const all = "node -e \"require('fs').readdirSync('src').forEach((f) => require('./src/' + f))\"";
+    const hello = await agentBranch("hello", "src/hello.js", () => write("src/hello.js", "exports.hello = 1;\n"), "--accept", all);
+    const adder = await agentBranch("adder", "src/adder.js,package.json", async () => {
+      await write("package.json", JSON.stringify({ dependencies: { "not-installed-here": "^1.0.0" } }));
+      await write("src/adder.js", "require('not-installed-here');\n");
+    }, "--accept", "node -e 0");
+    const { result, exitCode } = await premerge(hello.name, [line(hello), line(adder)]);
+    expect(result.pairs[0].open.map((check: any) => check.detail)).toContainEqual(expect.stringContaining("adder changes dependencies"));
+    expect(exitCode).toBe(1);
+  });
+
+  it("says when there is nothing to try, and refuses a branch without a code", async () => {
+    const hello = await greeting();
+    const file = await approvals([line(hello)]);
+    const alone = await cli("premerge", hello.name, "--into", "main", "--approvals", file);
+    expect(alone.output).toContain("No other open branch has an approval line");
+    expect(alone.output).not.toContain("COMPATIBLE");
+    expect(alone.exitCode).toBe(0);
+    const unknown = await cli("premerge", "other", "--into", "main", "--approvals", file);
+    expect(unknown.output).toContain("No approval code for branch other");
+    expect(unknown.exitCode).toBe(1);
+  });
+});
+
 describe("a branch that takes in newer work from its target", () => {
   it("is measured without the other task's files, and keeps its approval", async () => {
     const [first, second] = [await toCents(), await greeting()];

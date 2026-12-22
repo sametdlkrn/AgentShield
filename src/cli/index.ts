@@ -12,6 +12,7 @@ import { runAdvancedAnalyzer } from "../core/advancedAnalyzer";
 import { combinationExitCode, combineBranches, renderCombination } from "../core/combination";
 import { completionExitCode, requireReason } from "../core/claims";
 import { scanProject, writeContext } from "../core/projectScanner";
+import { checkBeforeMerge, premergeExitCode, renderPremerge } from "../core/premerge";
 import { renderReportMarkdown } from "../core/report";
 import { ApprovalError, createReport } from "../core/reportCollector";
 import { checkChanges, failOnRiskExitCode, isCheckPassing, isVerified } from "../core/risk";
@@ -488,6 +489,20 @@ program
     const result = await combineBranches(normalizeRoot(program.opts().cwd), { branches, into: options.into, approvals: options.approved });
     console.log((options.json ? JSON.stringify(result, null, 2) : renderCombination(result)).trimEnd());
     process.exitCode = combinationExitCode(result);
+  }));
+
+program
+  .command("premerge")
+  .argument("<branch>", "Branch that is about to be merged, without the name of the remote")
+  .requiredOption("--into <ref>", "Branch it will be merged into, e.g. origin/main; the other branches are looked up in the same place")
+  .requiredOption("--approvals <file>", "File with one \"<branch> <approval code>\" line for each open task, as in AGENTSHIELD_APPROVALS")
+  .option("--json", "Print JSON instead of Markdown")
+  .description("Try a branch together with each other open branch, one at a time, before any of them is merged; exits with 2 on a conflict and 1 when evidence is missing")
+  .action((branch, options) => run(async () => {
+    const approvals = await fs.readFile(path.resolve(options.approvals), "utf8");
+    const result = await checkBeforeMerge(normalizeRoot(program.opts().cwd), { branch, into: options.into, approvals });
+    console.log((options.json ? JSON.stringify(result, null, 2) : renderPremerge(result)).trimEnd());
+    process.exitCode = premergeExitCode(result);
   }));
 
 program
