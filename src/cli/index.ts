@@ -18,11 +18,13 @@ import { ApprovalError, createReport } from "../core/reportCollector";
 import { checkChanges, failOnRiskExitCode, isCheckPassing, isVerified } from "../core/risk";
 import { resolveTaskConflict } from "../core/taskMerge";
 import { detectTaskOverlaps, ensureTasksFile, createTask, listTasks, verifyAndCompleteTask } from "../core/tasks";
-import { BehaviorTest } from "../core/types";
 import { planUndo } from "../core/undoPlan";
 import { renderUndoPlan, undoExitCode } from "../core/undoReport";
 import { getGitChanges, revertToHead } from "../git/gitClient";
 import { normalizeRoot } from "../utils/paths";
+import { contractOptions, collect, readContract } from "./contractOptions";
+import { finishTask } from "./finish";
+import { printApprovalLine, printCreatedTask, startTask } from "./start";
 import {
   formatProblem,
   formatWhyItMatters,
@@ -226,38 +228,6 @@ async function analyze(root: string, useAi: boolean): Promise<void> {
 
 const TARGET_OPTION = "Branch the change will be merged into, e.g. origin/main; work already taken in from it is not counted as part of the change";
 
-const collect = (value: string, previous: string[]): string[] => [...previous, value];
-
-/** Reads "2: value" options that point at the second item of another option. */
-function numbered(values: string[], option: string, count: number): [index: number, value: string][] {
-  return values.map((value) => {
-    const match = value.match(/^\s*(\d+)\s*:\s*(\S.*)$/);
-    const index = match ? Number(match[1]) - 1 : -1;
-    if (!match || index < 0 || index >= count) {
-      throw new Error(`${option} "${value}" must start with the number of a --preserve behavior, for example "1: ...".`);
-    }
-    return [index, match[2].trim()];
-  });
-}
-
-function linkBehaviorTests(behaviors: string[], commands: string[], files: string[], links: string[]): BehaviorTest[] {
-  const fileLinks = numbered(files, "--behavior-test", behaviors.length);
-  const commandLinks = new Map(numbered(links, "--behavior-command", behaviors.length).map(([index, value]) => {
-    const command = /^\d+$/.test(value) ? commands[Number(value) - 1] : undefined;
-    if (command === undefined) {
-      throw new Error(`--behavior-command "${index + 1}: ${value}" must end with the number of an --accept command.`);
-    }
-    return [index, command];
-  }));
-  return behaviors.flatMap((behavior, index) => {
-    const patterns = fileLinks.filter(([item]) => item === index).flatMap(([, value]) => value.split(",").map((item) => item.trim()).filter(Boolean));
-    const command = commandLinks.get(index);
-    return patterns.length || command !== undefined
-      ? [{ behavior, files: patterns, ...(command === undefined ? {} : { command }) }]
-      : [];
-  });
-}
-
 const program = new Command();
 
 program
@@ -345,20 +315,30 @@ program
   .description("Suggest and optionally discard uncommitted edits outside active task scope; for committed work use undo-plan")
   .action(() => run(async () => revertUnrelated(normalizeRoot(program.opts().cwd))));
 
+contractOptions(program.command("start"), false)
+  .argument("[branch]", "Name of the new branch, e.g. feature/login")
+  .option("--from <branch>", "Branch to start from; the default branch of the repository when left out")
+  .description("Start a task: create a branch from the newest default branch, record the contract, and show the approval line; asks for what is missing")
+  .action((branch, options) => run(async () => startTask(normalizeRoot(program.opts().cwd), branch, options)));
+
+program
+  .command("finish")
+  .option("--claim <claim>", "What the agent says is done; start with an acceptance command number to link it, e.g. \"1: All tests pass\" (repeatable)", collect, [])
+  .option("--reason <reason>", "Why a new dependency was needed, e.g. \"zod: validates the form\" (repeatable)", collect, [])
+  .option("-m, --message <message>", "Commit message; the task scope when left out")
+  .option("--task <taskId>", "Task to finish, when the branch has more than one")
+  .option("--into <branch>", "Branch the work will be merged into; the default branch of the repository when left out")
+  .option("--no-push", "Only commit, and keep the work on this computer")
+  .option("--yes", "Commit and push without asking")
+  .description("Finish the task of this branch: check the scope, run the acceptance commands, then commit and push after you confirm")
+  .action((options) => run(async () => {
+    process.exitCode = await finishTask(normalizeRoot(program.opts().cwd), options);
+  }));
+
 const task = program.command("task").description("Manage AgentShield task locks");
 
-task
-  .command("create")
-  .requiredOption("--agent <name>", "Agent name")
-  .requiredOption("--scope <scope>", "Task scope")
-  .requiredOption("--files <patterns>", "Comma-separated allowed file globs")
-  .option("--preserve <behavior>", "Behavior that must keep working (repeatable)", collect, [])
-  .option("--accept <command>", "Command that must pass before the task is done (repeatable)", collect, [])
-  .option("--behavior-test <link>", "Test files for a behavior, e.g. \"1: src/auth/**/*.test.ts\" for the first --preserve (repeatable)", collect, [])
-  .option("--behavior-command <link>", "Acceptance command that tests a behavior, e.g. \"1: 2\" for the first --preserve and second --accept (repeatable)", collect, [])
-  .option("--allow-dependency <dependency>", "Dependency the agent may add, with the reason, e.g. \"zod: validates the form\" (repeatable)", collect, [])
+contractOptions(task.command("create"), true)
   .option("--replaces <code>", "Approval code of an earlier task; the new task keeps its starting point, so the work done since then is still measured")
-  .option("--summary <summary>", "Task summary", "")
   .description("Create an active task")
   .action((options) => run(async () => {
     const root = normalizeRoot(program.opts().cwd);
@@ -367,39 +347,20 @@ task
     if (options.replaces && !replaced) {
       throw new Error(UNMATCHED_APPROVAL);
     }
-    const clean = (values: string[]) => values.map((value) => value.replace(/\s+/g, " ").trim()).filter(Boolean);
-    const behaviors = clean(options.preserve);
-    const commands = options.accept.map((value: string) => value.trim()).filter(Boolean);
-    const created = await createTask(root, {
-      agentName: options.agent,
-      scope: options.scope,
-      summary: options.summary,
-      allowedFiles: String(options.files).split(",").map((item) => item.trim()).filter(Boolean),
-      protectedBehaviors: behaviors,
-      acceptanceCommands: commands,
-      behaviorTests: linkBehaviorTests(behaviors, commands, options.behaviorTest, options.behaviorCommand),
-      allowedDependencies: options.allowDependency.map((value: string) => {
-        const { subject, text } = requireReason(value, "--allow-dependency");
-        return { name: subject, reason: text };
-      })
-    }, config, replaced);
-    heading("AgentShield Task Created");
-    console.log(`Task: ${created.id}`);
-    console.log(`Allowed files: ${created.allowedFiles.join(", ")}`);
-    console.log(`Base commit: ${created.baseCommit ?? "(none)"}`);
-    console.log(`Protected behaviors: ${created.protectedBehaviors.length}`);
-    console.log(`Acceptance commands: ${created.acceptanceCommands.length}`);
-    console.log(`Allowed new dependencies: ${created.allowedDependencies?.map((item) => item.name).join(", ") || "none"}`);
+    const created = await createTask(root, readContract(options), config, replaced);
+    printCreatedTask(created);
     if (replaced) {
       console.log(`Replaces: ${replaced.id}. Use only the new code from now on.`);
     }
     if (!created.baseCommit) {
       console.log(pc.yellow("No commit found. Committed changes will not be measured for this task."));
     }
+    const code = approvalCode(created, config);
     console.log("");
-    console.log(`Approval code: ${approvalCode(created, config)}`);
+    console.log(`Approval code: ${code}`);
     console.log("Keep this code where the agent cannot change it. It is not a secret, and it is not shown again.");
     console.log("Pass it to check and report with --approved.");
+    await printApprovalLine(root, code, Boolean(replaced));
   }));
 
 task

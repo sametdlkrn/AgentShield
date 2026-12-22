@@ -199,4 +199,40 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/core/premerge.ts
   - src/core/trial.ts
 
+### TASK-20261222153631
+- Agent: claude
+- Status: completed
+- Scope: Start and finish a task with one command
+- Summary: 
+- Base Commit: 8977341bc08a48de05c770f3aac472fb370c0922
+- Contract Digest: sha256:40256bbcf79584e73ebc03e6008803349021f9b6de1a07cdca19f0b4833ed4b8
+- Ignored Files Digest: none
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 2: Existing tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-22T15:37:24.079Z on sha256:3f0f8f7ae2119786b18f1598daef634772a8efeaacc9feb4eed295ceeef9843e: npm run build
+  - 2: exit 0 at 2026-12-22T15:44:20.438Z on sha256:3f0f8f7ae2119786b18f1598daef634772a8efeaacc9feb4eed295ceeef9843e: npm test
+- Allowed Files:
+  - .vscodeignore
+  - CHANGELOG.md
+  - CONTRIBUTING.md
+  - README.md
+  - docs/github-checks.md
+  - scripts/shield.js
+  - src/cli/ask.ts
+  - src/cli/contractOptions.ts
+  - src/cli/finish.test.ts
+  - src/cli/finish.ts
+  - src/cli/index.ts
+  - src/cli/start.ts
+  - src/git/branchWork.ts
+  - src/git/workingTree.ts
+
 <!-- AGENTSHIELD_TASKS_END -->
