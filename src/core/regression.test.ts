@@ -57,9 +57,13 @@ async function leftovers(): Promise<string[]> {
 }
 
 let before: string[];
+let temporary: string;
 
 beforeEach(async () => {
   vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  // A temporary folder of its own: other test files make copies at the same time.
+  temporary = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-temporary-")));
+  for (const name of ["TMPDIR", "TEMP", "TMP"]) vi.stubEnv(name, temporary);
   before = await leftovers();
   root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-regression-")));
   git("init", "-q");
@@ -83,7 +87,10 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  vi.unstubAllEnvs();
+  for (const folder of [root, temporary]) {
+    await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
 });
 
 describe("existing behavior", () => {

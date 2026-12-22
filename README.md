@@ -129,6 +129,7 @@ agentshield check --json
 agentshield check --fail-on-risk
 agentshield explain
 agentshield report <taskId>
+agentshield combine <branches...> --into <branch>
 agentshield revert-unrelated
 agentshield doctor
 ```
@@ -268,6 +269,40 @@ Limits:
 - Tests that need `.env`, the `.git` folder, a submodule or another file that git ignores may not run in the copy. They count as missing evidence, not as passed.
 - Moving code that an original test imports makes that test fail.
 - The acceptance commands run up to four times in all, plus once or twice for each linked test file.
+
+## 🔀 Several Agents at Once
+
+Two changes can each be fine and still break each other, even when git merges them without a conflict. `combine` tests them together before you merge anything:
+
+```bash
+agentshield combine feature/reset feature/sessions --into origin/main \
+  --approved <code of the first task> --approved <code of the second task>
+```
+
+It merges the committed work into a temporary copy and runs the acceptance commands of all these tasks there. Your branches and project folder are not changed. When a command fails, it runs on each branch alone as well, and once more on the combined code.
+
+| Result | Meaning |
+| --- | --- |
+| Certain, `CONFLICT`, exit code `2` | Git cannot merge the branches. A command passes with its own branch alone and fails twice on the combined code. One branch removes or skips a test linked to another task's behavior. |
+| Not shown, `INSUFFICIENT EVIDENCE`, exit code `1` | A branch has no approved task, a behavior has no linked test, a command fails on its own branch too, or there is uncommitted work. |
+| Suspected, listed for you | Two branches changed different places in one file, or one uses a JavaScript or TypeScript file that another changed. This does not affect the verdict. |
+| `COMPATIBLE`, exit code `0` | Every command passes on the combined code. |
+
+`COMPATIBLE` covers only what the commands test, and does not replace the report of each task. Needs Git 2.38 or newer. The limits of [temporary copies](#existing-behavior) apply here too.
+
+### After the first branch is merged
+
+Bring the other branch up to date and check it again:
+
+```bash
+git fetch
+git merge origin/main
+agentshield task resolve   # only when git reports a conflict in AGENT_TASKS.md
+git commit --no-edit       # only after a conflict
+agentshield report --approved <code> --target origin/main
+```
+
+With `--target`, `check` and `report` leave out work that came from that branch, so the other agent's files do not count as outside the scope. `report` also uses the target's present tests as the original ones, runs the commands of tasks merged in the meantime, and reports missing evidence while the branch lacks commits of the target. A local branch or remote-tracking ref can be moved by an agent on your computer; on GitHub the target comes from GitHub itself.
 
 ## ✅ GitHub Checks
 

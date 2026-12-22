@@ -13,8 +13,8 @@ import { matchesAnyPath, patternsMayOverlap } from "./pathMatcher";
 import { getHeadCommit } from "../git/gitClient";
 
 export { TASKS_FILE };
-const START = "<!-- AGENTSHIELD_TASKS_START -->";
-const END = "<!-- AGENTSHIELD_TASKS_END -->";
+export const START = "<!-- AGENTSHIELD_TASKS_START -->";
+export const END = "<!-- AGENTSHIELD_TASKS_END -->";
 const NONE = "(none)";
 // A list section ends where the next of these fields starts.
 const CONTRACT_FIELDS = ["Base Commit", "Contract Digest", "Ignored Files Digest", "Allowed Dependencies", "Behavior Tests", "Protected Behaviors", "Acceptance Commands", "Claims", "Evidence", "Reasons", "Allowed Files"];

@@ -69,6 +69,44 @@ async function findCommonBase(git: GitRunner, baseCommits: string[]): Promise<st
   return common;
 }
 
+/** Resolves a branch, tag or commit that the user named. */
+export async function resolveRef(git: GitRunner, ref: string): Promise<string> {
+  const commit = ref.startsWith("-") ? "" : await git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).then((value) => value.trim(), () => "");
+  if (!commit) {
+    throw new Error(`"${ref}" was not found in this repository. Run "git fetch" if it is a branch on the server.`);
+  }
+  return commit;
+}
+
+/**
+ * Where to measure a task from when its branch has taken in newer work from `target`: the newest commit the two share.
+ * Everything up to there is already in the target, so it is not this task's change. The base stays as it is
+ * when the branch took in nothing newer.
+ */
+async function moveBase(git: GitRunner, base: string, target: string): Promise<string> {
+  const shared = await git(["merge-base", "--all", await resolveRef(git, target), "HEAD"]).catch(() => "");
+  for (const commit of shared.split("\n").filter(Boolean)) {
+    if (await git(["merge-base", "--is-ancestor", base, commit]).then(() => true, () => false)) {
+      return commit;
+    }
+  }
+  return base;
+}
+
+export interface TargetPosition {
+  /** Commit to measure the task from. */
+  baseCommit: string;
+  /** Number of commits in the target that the branch does not have yet. */
+  missingCommits: number;
+}
+
+export async function compareWithTarget(root: string, baseCommit: string, target: string): Promise<TargetPosition> {
+  return withHonestGit(root, async (git) => ({
+    baseCommit: await moveBase(git, await resolveBaseCommit(git, baseCommit), target),
+    missingCommits: Number(await git(["rev-list", "--count", `HEAD..${await resolveRef(git, target)}`]))
+  }));
+}
+
 interface StatusEntry {
   path: string;
   code: string;
@@ -138,9 +176,10 @@ async function collectChangesSince(git: GitRunner, ordinary: GitRunner, base: st
 /**
  * Collects changes since the base commit, including committed ones. Several bases are measured from their common ancestor.
  * Without a base commit only uncommitted changes are collected.
+ * With `target`, work that the branch took in from there is left out.
  * Paths are relative to `root`; a change elsewhere in the repository starts with "../".
  */
-export async function getGitChanges(root: string, baseCommit?: string | string[] | null): Promise<GitChangeSet> {
+export async function getGitChanges(root: string, baseCommit?: string | string[] | null, target?: string): Promise<GitChangeSet> {
   let isRepo = false;
 
   try {
@@ -151,7 +190,8 @@ export async function getGitChanges(root: string, baseCommit?: string | string[]
 
     const prefix = await projectPrefix(simpleGit(root));
     return await withHonestGit(root, async (git, ordinary) => {
-      const base = await findCommonBase(git, [baseCommit ?? []].flat());
+      const started = await findCommonBase(git, [baseCommit ?? []].flat());
+      const base = started && target ? await moveBase(git, started, target) : started;
       const head = () => git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).then((value) => value.trim());
       const from = base ?? await head().catch(async () => (await git(["hash-object", "-t", "tree", "--stdin"])).trim());
       const [files, diffText] = await Promise.all([

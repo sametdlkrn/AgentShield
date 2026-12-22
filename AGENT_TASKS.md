@@ -88,4 +88,47 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/core/testChanges.ts
   - src/core/testFiles.ts
 
+### TASK-20261222135950
+- Agent: claude
+- Status: completed
+- Scope: Combined effect of several agents
+- Summary: 
+- Base Commit: d4b67d65fde7e259cb341d3be443622e2789adaf
+- Contract Digest: sha256:71d698ec20e90a4f56bcb4abbdaa8328623de6f4226e2494b491c9b4ff632256
+- Ignored Files Digest: none
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 2: Existing tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-22T14:00:23.739Z on sha256:8aa6a8eb16069e9e3dc15a494ebf19c6f7a463000f392deb0daaefe9ac6296ce: npm run build
+  - 2: exit 0 at 2026-12-22T14:04:55.048Z on sha256:8aa6a8eb16069e9e3dc15a494ebf19c6f7a463000f392deb0daaefe9ac6296ce: npm test
+- Allowed Files:
+  - .github/workflows/agentshield-report.yml
+  - .github/workflows/agentshield-scope.yml
+  - CHANGELOG.md
+  - README.md
+  - docs/github-checks.md
+  - src/cli/combine.test.ts
+  - src/cli/index.ts
+  - src/config/config.ts
+  - src/core/combination.ts
+  - src/core/landedWork.ts
+  - src/core/regression.test.ts
+  - src/core/report.ts
+  - src/core/reportCollector.ts
+  - src/core/risk.ts
+  - src/core/sharedWork.ts
+  - src/core/taskMerge.test.ts
+  - src/core/taskMerge.ts
+  - src/core/tasks.ts
+  - src/git/gitClient.ts
+  - src/git/merge.ts
+  - src/git/workingTree.ts
+
 <!-- AGENTSHIELD_TASKS_END -->

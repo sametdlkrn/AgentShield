@@ -31,7 +31,11 @@ export async function loadConfig(root: string): Promise<AgentShieldConfig> {
     return defaultConfig;
   }
 
-  const raw = await fs.readJson(configPath);
+  return parseConfig(await fs.readJson(configPath));
+}
+
+/** Checks the content of a config file and adds the paths that are always ignored. */
+export function parseConfig(raw: unknown): AgentShieldConfig {
   const parsed = configSchema.parse(raw);
   return {
     ...parsed,

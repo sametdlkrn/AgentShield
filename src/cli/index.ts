@@ -9,11 +9,13 @@ import { simpleGit } from "simple-git";
 import { loadConfig, writeDefaultConfig } from "../config/config";
 import { approvalCode, findApprovedTask, UNMATCHED_APPROVAL } from "../core/approval";
 import { runAdvancedAnalyzer } from "../core/advancedAnalyzer";
+import { combinationExitCode, combineBranches, renderCombination } from "../core/combination";
 import { completionExitCode, requireReason } from "../core/claims";
 import { scanProject, writeContext } from "../core/projectScanner";
 import { renderReportMarkdown } from "../core/report";
 import { ApprovalError, createReport } from "../core/reportCollector";
 import { checkChanges, failOnRiskExitCode, isCheckPassing, isVerified } from "../core/risk";
+import { resolveTaskConflict } from "../core/taskMerge";
 import { detectTaskOverlaps, ensureTasksFile, createTask, listTasks, verifyAndCompleteTask } from "../core/tasks";
 import { BehaviorTest } from "../core/types";
 import { getGitChanges, revertToHead } from "../git/gitClient";
@@ -219,6 +221,8 @@ async function analyze(root: string, useAi: boolean): Promise<void> {
   }
 }
 
+const TARGET_OPTION = "Branch the change will be merged into, e.g. origin/main; work already taken in from it is not counted as part of the change";
+
 const collect = (value: string, previous: string[]): string[] => [...previous, value];
 
 /** Reads "2: value" options that point at the second item of another option. */
@@ -280,6 +284,7 @@ program
   .option("--json", "Print machine-readable JSON")
   .option("--approved <code>", "Approval code from task create; only matching tasks set the limits (repeatable)", collect, [])
   .option("--skip-ignored-files", "Do not check protected files that git ignores, such as .env; for a clone other than the one the task was created in")
+  .option("--target <ref>", TARGET_OPTION)
   .option("--fail-on-risk", "Exit with code 2 on a policy violation (risk above allowedRiskLevel or files outside task scope), 1 when changes could not be checked")
   .action((options) => run(async () => {
     const root = normalizeRoot(program.opts().cwd);
@@ -404,6 +409,14 @@ task
   }));
 
 task
+  .command("resolve")
+  .description("Settle a merge conflict in AGENT_TASKS.md by keeping the task records of both branches")
+  .action(() => run(async () => {
+    await resolveTaskConflict(normalizeRoot(program.opts().cwd));
+    console.log("AGENT_TASKS.md holds the records of both branches and is staged. Resolve any other conflict, then commit the merge.");
+  }));
+
+task
   .command("complete")
   .argument("<taskId>", "Task id")
   .option("--claim <claim>", "Completion claim; prefix with an acceptance command number to link it, e.g. \"1: All tests pass\" (repeatable)", collect, [])
@@ -432,6 +445,7 @@ program
   .option("--out <directory>", "Write <taskId>.json and <taskId>.md to this directory")
   .option("--approved <code>", "Approval code from task create; runs the acceptance commands again and is needed for an accepted verdict")
   .option("--skip-ignored-files", "Do not check protected files that git ignores, such as .env; for a clone other than the one the task was created in")
+  .option("--target <ref>", `${TARGET_OPTION}, and tasks merged there in the meantime are checked again`)
   .option("--require-accepted", "Exit with code 2 when the verdict is rejected, 1 when evidence is insufficient")
   .description("Build the decision report for one task")
   .action((taskId, options) => run(async () => {
@@ -459,6 +473,19 @@ program
     if (options.requireAccepted && report.verdict !== "accepted") {
       process.exitCode = report.verdict === "rejected" ? 2 : 1;
     }
+  }));
+
+program
+  .command("combine")
+  .argument("<branches...>", "Branches to merge in a temporary copy")
+  .requiredOption("--into <ref>", "Branch they will be merged into, e.g. origin/main")
+  .option("--approved <code>", "Approval code of a task on one of the branches; its acceptance commands run on the combined code (repeatable)", collect, [])
+  .option("--json", "Print JSON instead of Markdown")
+  .description("Check whether the work on several branches still holds when it is merged together; exits with 2 on a conflict and 1 when evidence is missing")
+  .action((branches, options) => run(async () => {
+    const result = await combineBranches(normalizeRoot(program.opts().cwd), { branches, into: options.into, approvals: options.approved });
+    console.log((options.json ? JSON.stringify(result, null, 2) : renderCombination(result)).trimEnd());
+    process.exitCode = combinationExitCode(result);
   }));
 
 program
