@@ -48,4 +48,44 @@ Tasks define what each AI coding agent is allowed to touch.
   - CHANGELOG.md
   - docs/github-checks.md
 
+### TASK-20261222133627
+- Agent: claude
+- Status: completed
+- Scope: Existing behavior check
+- Summary: 
+- Base Commit: 78dd39c8fa287292031e315dd631a22ea8a60a32
+- Contract Digest: sha256:f1168ae6323425159d3253678de59b7276ff82121d7022c2e5ac0dbb1b47902a
+- Ignored Files Digest: none
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 2: Existing tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-22T13:51:49.929Z on sha256:bc16db7a4bbf06f8185bde197852cfccaa251da7e45622987b313a7743c7d5d0: npm run build
+  - 2: exit 0 at 2026-12-22T13:54:23.397Z on sha256:bc16db7a4bbf06f8185bde197852cfccaa251da7e45622987b313a7743c7d5d0: npm test
+- Allowed Files:
+  - CHANGELOG.md
+  - README.md
+  - docs/github-checks.md
+  - src/cli/approval.test.ts
+  - src/cli/evidence.test.ts
+  - src/cli/ignoredFiles.test.ts
+  - src/cli/regression.test.ts
+  - src/cli/report.test.ts
+  - src/core/claims.ts
+  - src/core/originalTests.ts
+  - src/core/regression.test.ts
+  - src/core/regression.ts
+  - src/core/report.ts
+  - src/core/reportCollector.ts
+  - src/core/testCases.test.ts
+  - src/core/testCases.ts
+  - src/core/testChanges.ts
+  - src/core/testFiles.ts
+
 <!-- AGENTSHIELD_TASKS_END -->

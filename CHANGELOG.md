@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `report --approved` runs the tests from the start of the task on the present code, in a temporary copy, and rejects a change that breaks them. It also rejects removed and skipped tests, and lists loosened ones as suspicions.
+- Breaking: a protected behavior counts as preserved only with a linked test (`--behavior-test` or `--behavior-command`). A passing claim is no longer enough.
 - The decision report opens with five answers: what to decide, which conditions are met, which files went beyond the contract and why, which claims are proven, and which tests ran on the delivered code. JSON output adds `answers`.
 - Acceptance results are tied to a digest of the project's files instead of file times. Breaking: results recorded earlier no longer count in a report without `--approved`; run `task complete` again.
 - An added dependency fails `check --fail-on-risk` and is never `accepted` unless the task allows it with `--allow-dependency "<name>: <reason>"`.

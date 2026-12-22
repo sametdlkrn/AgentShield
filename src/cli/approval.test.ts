@@ -52,7 +52,7 @@ async function cli(...args: string[]): Promise<{ output: string; exitCode: numbe
 
 async function createTask(files = "src/**", command = "node verify.js"): Promise<{ id: string; code: string }> {
   const { output } = await cli("task", "create", "--agent", "test", "--scope", "Work", "--files", files,
-    "--preserve", "still works", "--accept", command);
+    "--preserve", "still works", "--accept", command, "--behavior-command", "1: 1");
   return { id: /TASK-\d+/.exec(output)![0], code: /Approval code: (\S+)/.exec(output)![1] };
 }
 
@@ -174,7 +174,9 @@ describe("report --approved", () => {
   const report = (id: string, ...args: string[]) => cli("report", id, "--require-accepted", ...args);
 
   it("never accepts without the code, even when every other check passes", async () => {
-    const { id, code } = await createTask("src/**", "node -e 0");
+    await write("verify.js", "process.exit(0);\n");
+    commit();
+    const { id, code } = await createTask();
     await write("src/a.js", "2\n");
     await cli("task", "complete", id, "--claim", "1: still works");
 

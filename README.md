@@ -146,7 +146,7 @@ Optional parts of the contract:
 
 - `--allow-dependency "zod: validates the form"` lets the agent add that dependency. The reason is required. Any other added dependency fails `check`.
 - `--behavior-test "1: src/auth/**/*.test.ts"` records which tests cover the first `--preserve` behavior.
-- `--behavior-command "1: 2"` links the first behavior to the second `--accept` command. The behavior then counts as preserved when that command passes, without a claim from the agent.
+- `--behavior-command "1: 2"` links the first behavior to the second `--accept` command. The behavior then counts as preserved when that command passes with the original tests, without a claim from the agent.
 - `--replaces <approval code>` changes a contract you approved earlier, for example to allow one more file. Repeat the other options. The new task keeps the old starting point, so everything done since then is still measured. Use only the new code afterwards.
 
 The task records the current commit. `agentshield check` then measures everything changed since that commit, including changes the agent has already committed. With several active tasks it measures from their common ancestor. `--files` is required; pass `"**"` to allow every file on purpose.
@@ -224,19 +224,50 @@ agentshield report <taskId> --out ../agentshield-reports
 agentshield report <taskId> --require-accepted --approved <code>
 ```
 
-The report covers one task: its scope, everything changed since its starting commit, its protected behaviors, its completion claims, and its acceptance commands. The verdict is one of:
+The report covers one task: its scope, everything changed since its starting commit, the tests that existed then, its protected behaviors, its completion claims, and its acceptance commands. The verdict is one of:
 
 - `accepted`: every check passed, and the approval code matches the task.
 - `rejected`: at least one check failed, for example a file outside the scope or a failed command.
 - `insufficient_evidence`: nothing failed, but something was never recorded or shown. The report lists each gap.
 
-A protected behavior counts as preserved when the command you linked to it with `--behavior-command` passes. Without that link, a claim with the same text must be linked to a passing acceptance command. A protected file needs its own entry in `--files`; a wider glob does not cover it. With `--approved`, the report runs the acceptance commands itself. Without it, the recorded results are shown.
+A protected behavior counts as preserved only when its own test shows it; see [Existing behavior](#existing-behavior). A protected file needs its own entry in `--files`; a wider glob does not cover it. With `--approved`, the report runs the acceptance commands itself. Without it, the recorded results are shown.
 
 A result counts only for the exact code it ran on. Each run is stored with a digest of the project's files, and the report compares it with the files as they are now. The digest is the same before and after a commit and in another clone. It leaves out files that git ignores, `ignorePaths`, `AGENT_TASKS.md` and `AGENT_CONTEXT.md`. A command that changes project files while it runs gives no usable result. Results recorded by an older version have no digest, so run `task complete` again.
 
 An added dependency is rejected when nobody gave a reason. With only the agent's reason the verdict is `insufficient_evidence`, because the decision is yours. It passes when the contract allows it with `--allow-dependency`. AgentShield compares the entries of `package.json`, including overrides and a known name that now points to another source. For other manifests it recognises, such as `requirements.txt` or `Cargo.toml`, it reports every change under the file's path. It does not inspect lockfiles, so review a change to one yourself.
 
 `--out` writes `<taskId>.json` and `<taskId>.md`. Choose a folder outside the project, or the reports count as changed files. `--require-accepted` exits with `0` for accepted, `2` for rejected, and `1` for insufficient evidence. A code that matches no record exits with `2` and prints no report.
+
+### Existing behavior
+
+An agent can break a feature and edit its test so that everything still passes. With `--approved`, `report` therefore also uses the tests as they were when the task started:
+
+1. It checks out the starting commit into a temporary folder, adds the present code, and keeps the original tests, helpers, snapshots and test settings. Your project folder is not changed. Installed packages are linked, not copied.
+2. It runs the acceptance commands there. If one fails, it runs them on the original code too, and repeats the failed run. Only tests that pass on the original code and fail twice on the present code count as broken behavior.
+3. For a behavior linked with `--behavior-test`, it breaks each linked test file on purpose in the copy. A command that still passes does not run that file, so it proves nothing.
+
+When no existing test, helper or test setting changed, the normal run already covers the original tests and step 1 and 2 are skipped.
+
+| Result | Meaning |
+| --- | --- |
+| Certain, fails the report | An original test fails on the present code. A test was removed, skipped, or pushed aside by `it.only`. |
+| Suspected, listed for you | A test has fewer assertions or was edited, shared setup changed, or a helper, snapshot or test setting changed. This does not affect the verdict. |
+| Missing evidence | The behavior has no linked test, the test was already skipped, no command runs it, or the original tests cannot run in the copy. |
+
+```bash
+agentshield task create --agent codex --scope "Password reset" --files "src/auth/**" \
+  --preserve "Login works" --behavior-test "1: src/auth/login.test.ts" --accept "npm test"
+```
+
+With only `--behavior-command`, AgentShield relies on your word that the command tests the behavior. If an existing test has to change, name that file itself in `--files`. A glob such as `src/**` does not allow it. For work already done, use `--replaces`.
+
+Limits:
+
+- A behavior is only as well protected as its original test. What that test does not check is not noticed.
+- Removed and skipped tests are read one by one in JavaScript, TypeScript and Python. For other languages only deleted and edited test files are reported. Test files are recognized by common names such as `*.test.ts`, `test_*.py` and `*_test.go`; tests inside source files, as in Rust, are not recognized.
+- Tests that need `.env`, the `.git` folder, a submodule or another file that git ignores may not run in the copy. They count as missing evidence, not as passed.
+- Moving code that an original test imports makes that test fail.
+- The acceptance commands run up to four times in all, plus once or twice for each linked test file.
 
 ## ✅ GitHub Checks
 

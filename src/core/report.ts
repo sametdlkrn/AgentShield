@@ -8,7 +8,7 @@ export type Verdict = "accepted" | "rejected" | "insufficient_evidence";
 /** "missing" means nobody has shown the check to hold or to fail. It is never treated as a pass. */
 export type CheckStatus = "passed" | "failed" | "missing";
 
-export type ReportSection = "scope" | "dependencies" | "change" | "behaviors" | "claims" | "acceptance";
+export type ReportSection = "scope" | "dependencies" | "change" | "tests" | "behaviors" | "claims" | "acceptance";
 
 export interface ReportCheck {
   id: string;
@@ -454,6 +454,7 @@ export function renderReportMarkdown(report: DecisionReport): string {
     lines.push("", `Changed but not checked (ignorePaths or AgentShield's own files): ${report.change.uncheckedFiles.map(inline).join(", ")}`);
   }
 
+  lines.push("", "## Existing tests", "", ...checkTable("tests"));
   lines.push("", "## Preserved behaviors", "", ...checkTable("behaviors"));
   lines.push("", "## Completion claims", "", ...checkTable("claims"));
   lines.push("", "## Acceptance commands", "", ...checkTable("acceptance"));
