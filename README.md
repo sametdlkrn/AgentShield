@@ -66,13 +66,15 @@ AgentShield adds a safety layer between AI and your codebase.
 
 ## ⚡ Quick Start
 
-Download `agentshield-0.2.0.tgz` from the [0.2.0 release](https://github.com/sametdlkrn/AgentShield/releases/tag/v0.2.0), open a terminal in that folder, and install it. This needs Node.js 18 or newer and Git.
+This needs Node.js 18 or newer and Git.
 
 ```bash
-npm install -g ./agentshield-0.2.0.tgz
+npm install -g agentshield-contract
 ```
 
-The name `agentshield` on npm belongs to another project, so do not use `npm install agentshield` or `npx agentshield`. To install from the source instead, clone this repository and run `npm ci` and `npm install -g .` in it.
+The package is `agentshield-contract` and the command is `agentshield`. The npm packages `agentshield` and `agentshield-cli` belong to other projects.
+
+If npm stops with `EEXIST`, another package already provides the `agentshield` command. For AgentShield 0.2.0 or older, run `npm uninstall -g agentshield` and install again.
 
 Then, in your own project:
 

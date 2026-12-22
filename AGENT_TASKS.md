@@ -319,4 +319,31 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/core/reportCollector.ts
   - src/core/risk.ts
 
+### TASK-20261222213426
+- Agent: agent
+- Status: completed
+- Scope: Publish as agentshield-contract on npm
+- Summary: 
+- Base Commit: ea586847eeaf975244bdb1bcde082eebd9965f84
+- Contract Digest: sha256:550b132fa0e9e6f86a1946edd82e8e2d4a782f027de461ded72ddd9bb586a11a
+- Ignored Files Digest: none
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands keep working
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-22T21:36:29.775Z on sha256:e0b6042cd6a8c08a7b0366625d2482507ac376effbb09bdc34994f9c784f5f18: npm run build
+  - 2: exit 0 at 2026-12-22T21:48:10.375Z on sha256:e0b6042cd6a8c08a7b0366625d2482507ac376effbb09bdc34994f9c784f5f18: npm test
+- Allowed Files:
+  - package.json
+  - README.md
+  - CHANGELOG.md
+  - src/utils/version.ts
+
 <!-- AGENTSHIELD_TASKS_END -->
