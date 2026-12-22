@@ -1,45 +1,28 @@
 import path from "node:path";
 import fs from "fs-extra";
 import { simpleGit } from "simple-git";
-import { CONFIG_FILE, defaultConfig, parseConfig } from "../config/config";
 import { resolveRef } from "../git/gitClient";
-import { mergeCommits, plainMergeSettings } from "../git/merge";
-import { GitRunner, withHonestGit } from "../git/workingTree";
-import { findApprovedTask } from "./approval";
-import { evidenceStatus, runAcceptanceCommands } from "./claims";
-import { lostBehaviorTests, mayHoldTests, packageFolders } from "./landedWork";
-import { copyCommit, ProjectCopy } from "./originalTests";
-import { ownFiles, TASKS_FILE } from "./ownFiles";
+import { mergeCommits } from "../git/merge";
+import { withHonestGit } from "../git/workingTree";
+import { lostBehaviorTests, mayHoldTests } from "./landedWork";
+import { TASKS_FILE } from "./ownFiles";
 import { matchesAnyPath } from "./pathMatcher";
 import { CheckStatus, decideVerdict, inline } from "./report";
 import { findSharedWork, FileChange } from "./sharedWork";
-import { isContractEdited, parseTasks } from "./tasks";
-import { AgentTask, CommandEvidence } from "./types";
+import { isContractEdited } from "./tasks";
+import { COPY_LIMITS, passes, Side, Trial, TrialBranch, TrialCheck } from "./trial";
+import { AgentTask } from "./types";
 
 export type CombinationVerdict = "compatible" | "conflict" | "insufficient_evidence";
-
-export interface CombinationCheck {
-  title: string;
-  status: CheckStatus;
-  detail: string;
-}
-
-export interface CombinedBranch {
-  name: string;
-  commit: string;
-  /** What the branch would change in the target, measured on its own. */
-  files: string[];
-  tasks: string[];
-}
 
 export interface Combination {
   schemaVersion: 1;
   generatedAt: string;
   verdict: CombinationVerdict;
   into: { name: string; commit: string };
-  branches: CombinedBranch[];
+  branches: TrialBranch[];
   /** Facts, each from a merge or a command that ran. */
-  checks: CombinationCheck[];
+  checks: TrialCheck[];
   /** Places where the branches meet. They do not affect the verdict. */
   suspicions: string[];
   notes: string[];
@@ -51,23 +34,13 @@ export interface CombineOptions {
   approvals: string[];
 }
 
-interface Side extends CombinedBranch {
-  /** The target with only this branch merged in. */
-  alone: string;
-  conflicts: string[];
-  approved: AgentTask[];
-}
-
-type Results = Map<string, CommandEvidence>;
-
 const quote = (items: string[]) => items.map((item) => `"${item}"`).join(", ");
-const passes = (results: Results, command: string) => evidenceStatus(results.get(command)) === "verified";
 
 export async function combineBranches(root: string, options: CombineOptions): Promise<Combination> {
   const names = [...new Set(options.branches)];
   const prefix = (await simpleGit(root).raw(["rev-parse", "--show-prefix"])).replace(/\r?\n$/, "");
   return withHonestGit(root, async (git, _ordinary, topLevel) => {
-    const trial = new Trial(git, topLevel, prefix, options.into, await resolveRef(git, options.into));
+    const trial = new CombinationTrial(git, topLevel, prefix, options.into, await resolveRef(git, options.into));
     try {
       return await trial.run(names, options.approvals);
     } finally {
@@ -76,31 +49,11 @@ export async function combineBranches(root: string, options: CombineOptions): Pr
   });
 }
 
-class Trial {
-  private readonly copies = new Map<string, ProjectCopy>();
-  private readonly results = new Map<string, Results>();
-  private readonly checks: CombinationCheck[] = [];
-  private readonly notes: string[] = [];
-  private sides: Side[] = [];
+class CombinationTrial extends Trial {
   private commands: string[] = [];
-  private settings: string[] = [];
-
-  constructor(
-    private readonly git: GitRunner,
-    private readonly topLevel: string,
-    private readonly prefix: string,
-    private readonly into: string,
-    private readonly target: string
-  ) {}
-
-  async close(): Promise<void> {
-    for (const copy of this.copies.values()) {
-      await copy.remove();
-    }
-  }
 
   async run(names: string[], approvals: string[]): Promise<Combination> {
-    this.settings = await plainMergeSettings(this.git);
+    await this.prepare();
     for (const name of names) {
       this.sides.push(await this.readSide(name));
     }
@@ -116,6 +69,9 @@ class Trial {
     } else if (this.commands.length) {
       this.add("missing", "Acceptance commands pass on the combined code", "They did not run, because the branches cannot be merged as they are.");
     }
+    if (this.tasksFileConflicts) {
+      this.notes.push(`Git will report a conflict in ${TASKS_FILE}, because several branches added a task. Run "agentshield task resolve" during the merge.`);
+    }
     const verdict = decideVerdict(this.checks);
     return {
       schemaVersion: 1,
@@ -127,64 +83,6 @@ class Trial {
       suspicions,
       notes: this.notes
     };
-  }
-
-  private add(status: CheckStatus, title: string, detail: string): void {
-    this.checks.push({ title, status, detail });
-  }
-
-  /** AgentShield's own files are left out: task resolve settles them, and they hold no code. */
-  private codeFiles(files: string[]): string[] {
-    const inProject = files.map((file) => path.posix.relative(this.prefix, file));
-    if (inProject.includes(TASKS_FILE) && !this.notes.length) {
-      this.notes.push(`Git will report a conflict in ${TASKS_FILE}, because several branches added a task. Run "agentshield task resolve" during the merge.`);
-    }
-    return inProject.filter((file) => !ownFiles.includes(file));
-  }
-
-  private read(commit: string, file: string): Promise<string | null> {
-    return this.git(["cat-file", "blob", `${commit}:${path.posix.normalize(`${this.prefix}${file}`)}`]).catch(() => null);
-  }
-
-  private async changedFiles(from: string, to: string): Promise<string[]> {
-    const output = await this.git(["diff-tree", "-r", "-z", "--no-renames", "--name-only", from, to]);
-    return output.split("\0").filter(Boolean).map((file) => path.posix.relative(this.prefix, file)).filter((file) => !ownFiles.includes(file));
-  }
-
-  private async readSide(name: string): Promise<Side> {
-    const commit = await resolveRef(this.git, name);
-    if (await this.git(["merge-base", "--is-ancestor", commit, this.target]).then(() => true, () => false)) {
-      throw new Error(`${name} has no commit that ${this.into} lacks, so there is nothing to combine.`);
-    }
-    const merge = await mergeCommits(this.git, this.settings, this.target, commit);
-    const conflicts = this.codeFiles(merge.conflicts);
-    return { name, commit, alone: merge.commit, conflicts, files: await this.changedFiles(this.target, merge.commit), tasks: [], approved: [] };
-  }
-
-  /** The records and rules come from each branch, so a code matches only the contract the user approved. */
-  private async matchApprovals(approvals: string[]): Promise<void> {
-    const known = new Set(parseTasks(await this.read(this.target, TASKS_FILE) ?? "").map((task) => task.id));
-    const unmatched = new Set(approvals);
-    for (const side of this.sides) {
-      const tasks = parseTasks(await this.read(side.commit, TASKS_FILE) ?? "").filter((task) => !known.has(task.id));
-      const rules = await this.read(side.commit, CONFIG_FILE);
-      const config = rules === null ? defaultConfig : parseConfig(JSON.parse(rules.replace(/^\uFEFF/, "")));
-      for (const code of approvals) {
-        const task = findApprovedTask(tasks, config, code);
-        if (task) {
-          unmatched.delete(code);
-          if (!side.approved.includes(task)) side.approved.push(task);
-        }
-      }
-      side.tasks = side.approved.map((task) => task.id);
-      if (!side.approved.length) {
-        this.add("missing", `Commands of ${side.name} are known`, "No approval code matches a task on this branch, so nothing shows what it must keep.");
-      }
-    }
-    for (const code of unmatched) {
-      this.add("failed", `Approval code ${code} matches a task`,
-        "No branch holds that task as you approved it. Commit AGENT_TASKS.md, or check whether the record or agentshield.config.json changed.");
-    }
   }
 
   private async noteUncommittedWork(): Promise<void> {
@@ -238,51 +136,30 @@ class Trial {
     }
   }
 
-  private async copyOf(commit: string): Promise<ProjectCopy> {
-    const copy = this.copies.get(commit)
-      ?? await copyCommit(this.git, this.topLevel, this.prefix, commit, [], await packageFolders(this.git, commit));
-    this.copies.set(commit, copy);
-    return copy;
-  }
-
-  private async runOn(commit: string, title: string): Promise<Results> {
-    const copy = await this.copyOf(commit);
-    process.stderr.write(`AgentShield: Running the acceptance commands on ${title}.\n`);
-    return new Map((await runAcceptanceCommands(copy.root, this.commands, "stderr")).map((item) => [item.command, item]));
-  }
-
-  /** Results without the other branches, needed only to explain a failure. */
-  private async runAlone(commit: string, title: string): Promise<Results> {
-    const results = this.results.get(commit) ?? await this.runOn(commit, title);
-    this.results.set(commit, results);
-    return results;
-  }
-
   private async checkTasks(merged: string): Promise<void> {
-    const results = this.commands.length ? await this.runOn(merged, "the combined code") : new Map();
-    let again: Results | undefined;
-    const outcomes = new Map<string, Omit<CombinationCheck, "title">>();
+    const combined = { commit: merged, title: "the combined code" };
+    if (this.commands.length) await this.firstRun(combined, this.commands);
+    const outcomes = new Map<string, Omit<TrialCheck, "title">>();
 
-    const judge = async (side: Side, command: string): Promise<Omit<CombinationCheck, "title">> => {
-      if (passes(results, command)) {
+    const judge = async (side: Side, command: string): Promise<Omit<TrialCheck, "title">> => {
+      const outcome = await this.compare(command, this.commands, combined, { commit: side.alone, title: `${side.name} alone` });
+      if (outcome === "passes") {
         return { status: "passed", detail: "It passes on the combined code." };
       }
-      if (!passes(await this.runAlone(side.alone, `${side.name} alone`), command)) {
+      if (outcome === "fails without the change") {
         return {
           status: "missing",
-          detail: `It fails with ${side.name} alone too, so it shows nothing about the combination. `
-            + "The branch may be broken, or the command needs something a temporary copy lacks, such as a package that is not installed or .env."
+          detail: `It fails with ${side.name} alone too, so it shows nothing about the combination. ${COPY_LIMITS}`
         };
       }
-      again ??= await this.runOn(merged, "the combined code once more");
-      if (passes(again, command)) {
+      if (outcome === "unreliable") {
         return { status: "missing", detail: "It failed once and passed once on the combined code, so the result is not reliable." };
       }
       const others = this.sides.filter((other) => other !== side);
       const culprits: string[] = [];
-      if (passes(await this.runAlone(this.target, `${this.into} alone`), command)) {
+      if (passes(await this.firstRun({ commit: this.target, title: `${this.into} alone` }, this.commands), command)) {
         for (const other of others) {
-          if (!passes(await this.runAlone(other.alone, `${other.name} alone`), command)) culprits.push(other.name);
+          if (!passes(await this.firstRun({ commit: other.alone, title: `${other.name} alone` }, this.commands), command)) culprits.push(other.name);
         }
       }
       return {
@@ -330,8 +207,8 @@ class Trial {
     behavior: string,
     present: string[],
     lost: string | undefined,
-    outcome: (command: string) => Omit<CombinationCheck, "title"> | undefined
-  ): Omit<CombinationCheck, "title"> {
+    outcome: (command: string) => Omit<TrialCheck, "title"> | undefined
+  ): Omit<TrialCheck, "title"> {
     const link = task.behaviorTests?.find((item) => item.behavior === behavior);
     if (!link) {
       return { status: "missing", detail: "No test is linked to this behavior, so nothing shows that it survives the combination." };

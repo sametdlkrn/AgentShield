@@ -131,4 +131,41 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/git/merge.ts
   - src/git/workingTree.ts
 
+### TASK-20261222144217
+- Agent: claude
+- Status: completed
+- Scope: Undo plan for one task
+- Summary: 
+- Base Commit: a5094da6e34111b791da03b3c98e48268948aa62
+- Contract Digest: sha256:85b48be93459c2f5c151d359822cc2e0432273a62404482151fb357c8bfbc761
+- Ignored Files Digest: none
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 2: Existing tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-22T14:43:30.115Z on sha256:68e4bcc81ac3a0d6be52627a8ddde92e5e3cef97e7c04e4bcd7583d39c3969be: npm run build
+  - 2: exit 0 at 2026-12-22T14:48:28.622Z on sha256:68e4bcc81ac3a0d6be52627a8ddde92e5e3cef97e7c04e4bcd7583d39c3969be: npm test
+- Allowed Files:
+  - CHANGELOG.md
+  - README.md
+  - src/cli/index.ts
+  - src/cli/undo.test.ts
+  - src/cli/undoBranches.test.ts
+  - src/core/combination.ts
+  - src/core/dependencies.ts
+  - src/core/sharedWork.ts
+  - src/core/trial.ts
+  - src/core/undoPlan.ts
+  - src/core/undoReport.test.ts
+  - src/core/undoReport.ts
+  - src/core/undoSteps.ts
+  - src/git/history.ts
+  - src/git/merge.ts
+
 <!-- AGENTSHIELD_TASKS_END -->
