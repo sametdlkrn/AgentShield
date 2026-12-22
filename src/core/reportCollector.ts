@@ -147,14 +147,22 @@ function policyEvidence(config: AgentShieldConfig, task: AgentTask, change: Meas
 /** The approval code matches no record with this id, so there is no trusted contract to report on. */
 export class ApprovalError extends Error {}
 
-async function selectTask(root: string, config: AgentShieldConfig, taskId: string, approval?: string): Promise<AgentTask> {
-  const matches = (await listTasks(root)).filter((item) => item.id === taskId);
+async function selectTask(
+  root: string,
+  config: AgentShieldConfig,
+  taskId: string | undefined,
+  approval?: string
+): Promise<AgentTask> {
+  const matches = (await listTasks(root)).filter((item) => taskId === undefined || item.id === taskId);
   if (approval !== undefined) {
     const task = findApprovedTask(matches, config, approval);
     if (!task) {
-      throw new ApprovalError(`${taskId} is not approved. ${UNMATCHED_APPROVAL}`);
+      throw new ApprovalError(`${taskId ?? "This task"} is not approved. ${UNMATCHED_APPROVAL}`);
     }
     return task;
+  }
+  if (taskId === undefined) {
+    throw new Error("Give a task id, or --approved with its approval code.");
   }
   if (matches.length !== 1) {
     throw new Error(matches.length ? `More than one task has the id ${taskId}.` : `Task not found: ${taskId}`);
@@ -179,7 +187,7 @@ async function withFreshEvidence(root: string, task: AgentTask): Promise<AgentTa
 export async function createReport(
   root: string,
   config: AgentShieldConfig,
-  taskId: string,
+  taskId: string | undefined,
   approval?: string,
   options: { skipIgnoredFiles?: boolean } = {}
 ): Promise<DecisionReport> {

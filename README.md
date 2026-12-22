@@ -223,6 +223,10 @@ A protected behavior counts as preserved only when a claim with the same text is
 
 `--out` writes `<taskId>.json` and `<taskId>.md`. Choose a folder outside the project, or the reports count as changed files. `--require-accepted` exits with `0` for accepted, `2` for rejected, and `1` for insufficient evidence. A code that matches no record exits with `2` and prints no report.
 
+## ✅ GitHub Checks
+
+Two workflows run `check` and `report` on every pull request, with the AgentShield version on the default branch. The approval codes come from a repository variable. Setup, daily use and limits: [docs/github-checks.md](docs/github-checks.md).
+
 ## 🧠 Advanced AI Analysis (Pro)
 
 AgentShield now includes an optional Python-powered analysis engine.

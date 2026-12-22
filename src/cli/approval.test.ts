@@ -185,6 +185,15 @@ describe("report --approved", () => {
     expect((await report(id, "--approved", code)).exitCode).toBe(0);
   });
 
+  it("finds the task by its code alone, and needs one of the two", async () => {
+    const { id, code } = await createTask();
+    expect((await cli("report", "--approved", code)).output).toContain(`Decision report: ${id}`);
+
+    const neither = await cli("report");
+    expect(neither.exitCode).toBe(1);
+    expect(neither.output).toContain("Give a task id");
+  });
+
   it("refuses a different task written under the same id", async () => {
     const { id, code } = await createTask();
     const record = await fs.readFile(path.join(root, "AGENT_TASKS.md"), "utf8");

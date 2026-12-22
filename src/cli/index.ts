@@ -371,7 +371,7 @@ task
 
 program
   .command("report")
-  .argument("<taskId>", "Task id")
+  .argument("[taskId]", "Task id; not needed with --approved")
   .option("--json", "Print JSON instead of Markdown")
   .option("--out <directory>", "Write <taskId>.json and <taskId>.md to this directory")
   .option("--approved <code>", "Approval code from task create; runs the acceptance commands again and is needed for an accepted verdict")
@@ -393,7 +393,7 @@ program
 
     if (options.out) {
       const directory = path.resolve(options.out);
-      const base = path.join(directory, taskId.replace(/[^\w.-]/g, "_"));
+      const base = path.join(directory, report.task.id.replace(/[^\w.-]/g, "_"));
       await fs.outputFile(`${base}.json`, json, "utf8");
       await fs.outputFile(`${base}.md`, markdown, "utf8");
       console.error(`Verdict: ${report.verdict}. Wrote ${base}.json and ${base}.md`);
