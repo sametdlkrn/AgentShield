@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
 - The README is a step-by-step guide with an example that anyone can repeat. The images that were not real screenshots are gone from it, and so is the description of `analyze --ai` as AI analysis: it uses fixed rules.
 
