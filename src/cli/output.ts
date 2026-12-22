@@ -92,6 +92,8 @@ export function formatProblem(result: CheckResult): string[] {
       lines.push(`AI changed project configuration${shortFile(finding.file)}`);
     } else if (finding.message === "Changed file appears outside active task scope") {
       lines.push(`Outside assigned agent scope${shortFile(finding.file)}`);
+    } else if (finding.message === "Task record edited after creation") {
+      lines.push(`Task record edited after creation: ${finding.detail}`);
     } else if (finding.message === "Task scope file changed") {
       lines.push(`Task scope file changed${shortFile(finding.file)}. Confirm the allowed files are still the ones you set.`);
     } else if (finding.message === "File deletion detected" || finding.message === "Large deletion detected") {
@@ -137,6 +139,8 @@ export function formatWhyItMatters(result: CheckResult): string[] {
       reasons.add("Auth and payments code controls access, money movement, and trust boundaries.");
     } else if (finding.message === "Changed file appears outside active task scope") {
       reasons.add("Outside assigned agent scope means the AI may be drifting from the requested task.");
+    } else if (finding.message === "Task record edited after creation") {
+      reasons.add("The limits in this record may not be the ones you set. Restore it, or complete the task and create a new one.");
     } else if (finding.message === "Task scope file changed") {
       reasons.add("The scope check trusts this file, so an edit here can widen what counts as allowed.");
     } else if (finding.message === "File deletion detected" || finding.message === "Large deletion detected") {
@@ -210,8 +214,12 @@ export function printCheckResult(result: CheckResult): void {
   console.log("");
   console.log(riskLine(result.risk, result.score));
   console.log(`Allowed: ${result.allowedRiskLevel}`);
+  console.log(`Measured from: ${result.baseCommit ?? "HEAD (uncommitted changes only)"}`);
   if (!isRiskAllowed(result.risk, result.allowedRiskLevel)) {
     console.log(pc.red("Policy: AI change risk exceeds allowedRiskLevel."));
+  }
+  if (result.editedTaskIds.length) {
+    console.log(pc.red(`Policy: task record edited after creation: ${result.editedTaskIds.join(", ")}.`));
   }
   if (result.unrelatedFiles.length) {
     console.log(pc.red(`Policy: ${result.unrelatedFiles.length} changed file(s) outside the active task scope.`));
@@ -270,6 +278,13 @@ export function printTasks(tasks: AgentTask[], overlaps: TaskOverlap[]): void {
     console.log(`  Agent: ${task.agentName}`);
     console.log(`  Scope: ${task.scope}`);
     console.log(`  Allowed: ${task.allowedFiles.join(", ") || "(none)"}`);
+    console.log(`  Base commit: ${task.baseCommit ?? "(none, uncommitted changes only)"}`);
+    for (const behavior of task.protectedBehaviors) {
+      console.log(`  Must keep: ${behavior}`);
+    }
+    for (const command of task.acceptanceCommands) {
+      console.log(`  Must pass: ${command}`);
+    }
     if (task.summary) {
       console.log(`  Summary: ${task.summary}`);
     }
@@ -282,6 +297,33 @@ export function printTasks(tasks: AgentTask[], overlaps: TaskOverlap[]): void {
       console.log(`- Unexpected AI behavior detected: ${overlap.firstTaskId} overlaps ${overlap.secondTaskId}: ${overlap.pattern}`);
     }
   }
+}
+
+export function printTaskOutcome(task: AgentTask): void {
+  const color = { verified: pc.green, refuted: pc.red, unproven: pc.yellow };
+  const evidence = task.evidence ?? [];
+  const claims = task.claims ?? [];
+
+  console.log(pc.bold("Acceptance commands:"));
+  if (!evidence.length) {
+    console.log("- None defined, so nothing was verified.");
+  }
+  evidence.forEach((item, index) => {
+    console.log(`- ${index + 1}: ${item.command} (exit ${item.exitCode ?? "none"})`);
+  });
+
+  console.log(pc.bold("Claims:"));
+  if (!claims.length) {
+    console.log("- None given.");
+  }
+  for (const claim of claims) {
+    console.log(`- ${color[claim.status](claim.status.toUpperCase())} ${claim.text}${claim.command ? ` [${claim.command}]` : ""}`);
+  }
+
+  console.log("");
+  console.log(task.status === "completed"
+    ? `Completed ${task.id}.`
+    : pc.red(`${task.id} stays active: not every acceptance command passed.`));
 }
 
 export function printProtectedWarnings(result: CheckResult): void {
