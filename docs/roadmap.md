@@ -26,3 +26,4 @@
 - Organization-level dashboards.
 - SaaS billing and seats.
 - Pull request checks verified on GitHub.
+- Out of scope changes are blocked.
