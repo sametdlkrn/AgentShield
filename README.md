@@ -131,7 +131,7 @@ You can give every part in the command, as in the example above. `start` asks on
 **What it cannot do**
 
 - It does not block the agent while it works. It shows afterwards what happened.
-- It is only as good as your tests. What no test covers is not noticed, and `ACCEPTED` does not prove that the code is free of errors.
+- It is only as good as your tests. The report lists [changed lines that no test ran](#changed-lines-that-no-test-ran), but what your tests do not check is not noticed. `ACCEPTED` does not prove that the code is free of errors.
 - Your commands run code the agent may have written, with your permissions. AgentShield is not a sandbox.
 - An agent under your user account could change AgentShield itself. For a result that does not depend on your computer, use the [GitHub checks](#github-checks). [Approval codes](#approval-codes) explains the remaining gaps.
 - It is a young project, and nobody outside it has audited it. Please report security problems as described in [SECURITY.md](SECURITY.md).
@@ -259,7 +259,7 @@ What the code does not cover:
 
 ## Decision report
 
-The report opens with the answers to five questions: what you need to decide, which conditions are met, which files went beyond the contract and why, which of the agent's claims are proven, and which tests ran on the delivered code. The evidence follows below. In JSON the answers are under `answers`.
+The report opens with the answers to six questions: what you need to decide, which conditions are met, which files went beyond the contract and why, which of the agent's claims are proven, which tests ran on the delivered code, and which changed lines no test ran. The evidence follows below. In JSON the answers are under `answers`.
 
 ```bash
 agentshield report <taskId>
@@ -311,7 +311,25 @@ Limits:
 - Removed and skipped tests are read one by one in JavaScript, TypeScript and Python. For other languages only deleted and edited test files are reported. Test files are recognized by common names such as `*.test.ts`, `test_*.py` and `*_test.go`; tests inside source files, as in Rust, are not recognized.
 - Tests that need `.env`, the `.git` folder, a submodule or another file that git ignores may not run in the copy. They count as missing evidence, not as passed.
 - Moving code that an original test imports makes that test fail.
-- The acceptance commands run up to four times in all, plus once or twice for each linked test file.
+- The acceptance commands run up to four times in all, plus once or twice for each linked test file, and once more for the untested lines below.
+
+### Changed lines that no test ran
+
+A test can pass because it never reaches the changed code. With `--approved`, `report` runs the acceptance commands once more in a temporary copy. In that copy every changed place in a JavaScript or TypeScript file reports that it was reached. The report then lists the rest:
+
+| File | Line | Did not run |
+| --- | --- | --- |
+| src/price.js | 2 (part) | return 0; |
+| src/upload.tsx | 40-46 | function warn() { |
+
+"Part" means that another part of the line did run. When a condition changed, both of its outcomes must have been reached. The list does not affect the verdict; it tells you where to look yourself.
+
+Limits:
+
+- A line that ran can still be wrong. If a test runs it but does not check its result, it is not listed.
+- Only code that runs in Node.js is seen. Code that your tests run in a real browser is listed although it ran.
+- Test files are left out. Changed code in other languages is named as not measured.
+- When the commands do not work in the copy, the report says that it could not measure, instead of listing lines.
 
 ## Several agents at once
 

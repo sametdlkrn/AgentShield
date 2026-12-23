@@ -34,11 +34,11 @@ export function evaluateClaims(claims: string[], evidence: CommandEvidence[]): T
 
 type CommandOutput = "inherit" | "stderr" | "ignore";
 
-function runCommand(root: string, command: string, output: CommandOutput): Promise<number | null> {
+function runCommand(root: string, command: string, output: CommandOutput, env: NodeJS.ProcessEnv): Promise<number | null> {
   return new Promise((resolve) => {
     // shell: true means cmd.exe on Windows and /bin/sh elsewhere.
     // Output goes straight to the terminal; it is not recorded because it may contain secrets.
-    const child = spawn(command, { cwd: root, shell: true, stdio: ["ignore", output === "stderr" ? 2 : output, output === "ignore" ? "ignore" : "inherit"] });
+    const child = spawn(command, { cwd: root, env, shell: true, stdio: ["ignore", output === "stderr" ? 2 : output, output === "ignore" ? "ignore" : "inherit"] });
     child.on("error", () => resolve(null));
     child.on("close", (code) => resolve(code));
   });
@@ -53,12 +53,13 @@ export async function runAcceptanceCommands(
   root: string,
   commands: string[],
   output: CommandOutput = "inherit",
-  readContent: () => Promise<string | undefined> = async () => undefined
+  readContent: () => Promise<string | undefined> = async () => undefined,
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<CommandEvidence[]> {
   const evidence: CommandEvidence[] = [];
   let before = commands.length ? await readContent() : undefined;
   for (const command of commands) {
-    const exitCode = await runCommand(root, command, output);
+    const exitCode = await runCommand(root, command, output, env);
     const ranAt = new Date().toISOString();
     const after = await readContent();
     evidence.push({ command, exitCode, ranAt, ...(after && after === before ? { contentDigest: after } : {}) });

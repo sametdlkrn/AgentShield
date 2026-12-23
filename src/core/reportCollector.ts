@@ -14,6 +14,7 @@ import { lacksPackages } from "./packages";
 import { matchesAnyPath } from "./pathMatcher";
 import { isContractEdited, listTasks } from "./tasks";
 import { isCheckPassing, isRiskAllowed, levelFromScore, scoreChangedFiles } from "./risk";
+import { findUntestedLines } from "./untestedLines";
 import { AgentShieldConfig, AgentTask, ChangedFile, CheckResult, CommandEvidence, TaskClaim } from "./types";
 
 const missing = (detail: string, decision?: string): ReportEvidence => ({ status: "missing", detail, ...(decision ? { decision } : {}) });
@@ -294,6 +295,7 @@ export async function createReport(
     changedPaths,
     run
   });
+  const untestedLines = await findUntestedLines(root, task, { changedPaths, isUnchecked: (file) => isUnchecked({ path: file }, config), run });
   const combined = position && options.target !== undefined
     ? await landedWorkChecks(root, { ...task, baseCommit: recorded.baseCommit }, position, options.target, { changedPaths: changedPaths ?? [], run })
     : [];
@@ -332,6 +334,7 @@ export async function createReport(
     claims: task.claims?.map((claim) => ({ text: claim.text, evidence: claimEvidence(task, claim, delivered) })),
     acceptance: items(task.acceptanceCommands, (command) => commandEvidence(task, command, delivered)),
     commandRuns: commandRuns(task, delivered),
+    untestedLines,
     extraChecks: [...regressionChecks(regression), ...combined],
     extraDecisions: [
       ...regressionDecisions(regression),

@@ -40,6 +40,7 @@
     "vscode:install": "npm run build && npx @vscode/vsce package --out agentshield.vsix && code --install-extension agentshield.vsix --force"
   },
   "dependencies": {
+    "@babel/parser": "^7.29.21",
     "commander": "^12.1.0",
     "fs-extra": "^11.2.0",
     "picocolors": "^1.1.1",

@@ -95,6 +95,17 @@ describe("report command", () => {
     expect(result.exitCode).toBe(0);
   });
 
+  it("shows changed code that no test ran, without changing the verdict", async () => {
+    const id = await createTask();
+    await write("src/math.js", working);
+    await cli("task", "complete", id, ...claims);
+
+    const { output } = await cli("report", id, "--approved", code);
+    expect(output).toContain("**Verdict: ACCEPTED**");
+    expect(output).toContain("| src/math.js | 2 (part) | (a, b) => a - b");
+    expect(output).toContain("No test ran some of the changed code: src/math.js (line 2 (part)).");
+  });
+
   it("rejects when the command contradicts the claim", async () => {
     const id = await createTask();
     await write("src/math.js", "exports.add = (a, b) => a - b;\n");

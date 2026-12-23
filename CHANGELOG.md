@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The report lists changed JavaScript and TypeScript lines that no acceptance command ran, down to the part of a line and the outcome of a condition. This does not affect the verdict. `report --approved` runs the acceptance commands once more for it, in a temporary copy. JSON output adds `answers.untestedLines`.
+- New dependency: `@babel/parser`, to read the changed files.
 - `start --from` and `finish --into` accept a branch that is only on your computer. Before, they stopped with "was not found on origin". `finish` says before the push that the commits of that branch are published too.
 
 ## 0.3.1
