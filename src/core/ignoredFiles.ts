@@ -18,12 +18,18 @@ export function isEnvironmentFile(file: string): boolean {
   return /(^|\/)\.env($|\.)/i.test(file);
 }
 
-/** Protected and environment files that git ignores. Git keeps no version of them to compare with. */
+/** Files that pytest loads by itself, even when git ignores them. A new one can make failing tests report success. */
+function isLoadedByPytest(file: string): boolean {
+  return /(^|\/)(conftest\.py|\.?pytest\.ini|[^/]+\.egg-info\/entry_points\.txt)$/.test(file)
+    && !/(^|\/)(site-packages|node_modules|\.?venv)\//.test(file);
+}
+
+/** Protected, environment and pytest files that git ignores. Git keeps no version of them to compare with. */
 async function listGuardedFiles(root: string, config: AgentShieldConfig): Promise<string[]> {
   const skipped = (file: string) => matchesAnyPath(file, config.ignorePaths);
   const files = await listIgnored(root, skipped);
   return files
-    .filter((file) => !skipped(file) && (isEnvironmentFile(file) || matchesAnyPath(file, config.protectedPaths)))
+    .filter((file) => !skipped(file) && (isEnvironmentFile(file) || isLoadedByPytest(file) || matchesAnyPath(file, config.protectedPaths)))
     .sort();
 }
 

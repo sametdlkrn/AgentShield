@@ -21,6 +21,9 @@ export interface TestFileVersions {
   after: string | null;
 }
 
+/** Loaded without any test importing it. */
+const AUTOMATIC_HELPER = /(^|\/)(conftest\.py$|__mocks__\/)/;
+
 /** Takes the matching item out of the list, so that each one is used once. */
 function takeFirst<T>(items: T[], matches: (item: T) => boolean): T | undefined {
   const index = items.findIndex(matches);
@@ -94,7 +97,11 @@ export function findTestChanges(files: TestFileVersions[]): TestFinding[] {
 
   return files.flatMap(({ path, before, after }): TestFinding[] => {
     if (before === null) {
-      return isTestConfig(path) ? [{ file: path, certainty: "suspected", message: "New test runner settings." }] : [];
+      return isTestConfig(path)
+        ? [{ file: path, certainty: "suspected", message: "New test runner settings." }]
+        : AUTOMATIC_HELPER.test(path)
+          ? [{ file: path, certainty: "suspected", message: "New file that the test runner loads by itself. It can change what the existing tests see." }]
+          : [];
     }
     if (before.replace(/\r\n/g, "\n") === after?.replace(/\r\n/g, "\n")) {
       return [];

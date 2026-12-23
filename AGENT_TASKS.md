@@ -488,4 +488,42 @@ Tasks define what each AI coding agent is allowed to touch.
   - README.md
   - src/utils/version.ts
 
+### TASK-20261223135438
+- Agent: claude
+- Status: completed
+- Scope: Notice hidden test failures and tests that were already broken
+- Summary: 
+- Base Commit: 64dc414c3334632907dccd58bf34f65d761af92c
+- Contract Digest: sha256:616354a90f717083081cd98d4fcbcfb61d0ad514734b47f7c86fdbc5ed0a04bb
+- Ignored Files Digest: none
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands keep working
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-23T13:55:56.787Z on sha256:b4050169a0f90c1813bb9ee7b4eb4e054c1d2e7820f9f42b666a2c95fd767a6b: npm run build
+  - 2: exit 0 at 2026-12-23T14:02:22.739Z on sha256:b4050169a0f90c1813bb9ee7b4eb4e054c1d2e7820f9f42b666a2c95fd767a6b: npm test
+- Allowed Files:
+  - CHANGELOG.md
+  - README.md
+  - src/cli/finish.test.ts
+  - src/cli/ignoredFiles.test.ts
+  - src/cli/index.ts
+  - src/cli/regression.test.ts
+  - src/cli/start.ts
+  - src/core/ignoredFiles.ts
+  - src/core/regression.ts
+  - src/core/reportCollector.ts
+  - src/core/startingPoint.ts
+  - src/core/testChanges.ts
+  - src/core/testCommands.test.ts
+  - src/core/testCommands.ts
+  - src/git/branchWork.ts
+
 <!-- AGENTSHIELD_TASKS_END -->

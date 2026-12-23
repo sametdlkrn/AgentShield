@@ -290,20 +290,22 @@ An agent can break a feature and edit its test so that everything still passes. 
 2. It runs the acceptance commands there. If one fails, it runs them on the original code too, and repeats the failed run. Only tests that pass on the original code and fail twice on the present code count as broken behavior.
 3. For a behavior linked with `--behavior-test`, it breaks each linked test file on purpose in the copy. A command that still passes does not run that file, so it proves nothing.
 
+4. It makes every original test file fail at once in the copy. A test command, such as `pytest` or `npm test`, that still passes hides failures, so its result counts as missing evidence. For another command, such as a build or a script of your own, AgentShield cannot expect this.
+
 When no existing test, helper or test setting changed, the normal run already covers the original tests and step 1 and 2 are skipped.
 
 | Result | Meaning |
 | --- | --- |
 | Certain, fails the report | An original test fails on the present code. A test was removed, skipped, or pushed aside by `it.only`. |
-| Suspected, listed for you | A test has fewer assertions or was edited, shared setup changed, or a helper, snapshot or test setting changed. This does not affect the verdict. |
-| Missing evidence | The behavior has no linked test, the test was already skipped, no command runs it, or the original tests cannot run in the copy. |
+| Suspected, listed for you | A test has fewer assertions or was edited, shared setup changed, or a helper, snapshot or test setting changed. There is a new `conftest.py` or `__mocks__` file. This does not affect the verdict. |
+| Missing evidence | The behavior has no linked test, the test was already skipped, no command runs it, a test command passes although its tests fail, or the original tests cannot run in the copy. |
 
 ```bash
 agentshield task create --agent codex --scope "Password reset" --files "src/auth/**" \
   --preserve "Login works" --behavior-test "1: src/auth/login.test.ts" --accept "npm test"
 ```
 
-With only `--behavior-command`, AgentShield relies on your word that the command tests the behavior. If an existing test has to change, name that file itself in `--files`. A glob such as `src/**` does not allow it. For work already done, use `--replaces`.
+With only `--behavior-command`, AgentShield relies on your word that the command tests this behavior. `--behavior-test` also shows that the command runs the named test. If an existing test has to change, name that file itself in `--files`. A glob such as `src/**` does not allow it. For work already done, use `--replaces`.
 
 Limits:
 
@@ -311,7 +313,9 @@ Limits:
 - Removed and skipped tests are read one by one in JavaScript, TypeScript and Python. For other languages only deleted and edited test files are reported. Test files are recognized by common names such as `*.test.ts`, `test_*.py` and `*_test.go`; tests inside source files, as in Rust, are not recognized.
 - Tests that need `.env`, the `.git` folder, a submodule or another file that git ignores may not run in the copy. They count as missing evidence, not as passed.
 - Moving code that an original test imports makes that test fail.
-- The acceptance commands run up to four times in all, plus once or twice for each linked test file, and once more for the untested lines below.
+- Tests that were already failing cannot show anything. `start` tries the commands on the starting code and names those that fail, so that you can repair them first.
+- Code that behaves differently only while tests run is not noticed. Neither is a Python package that is installed but missing from `requirements.txt`.
+- The acceptance commands run up to four times in all, plus one to three short runs with failing tests, plus once or twice for each linked test file, and once more for the untested lines below.
 
 ### Changed lines that no test ran
 

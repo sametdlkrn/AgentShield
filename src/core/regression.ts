@@ -6,6 +6,7 @@ import { copyCommit, ProjectCopy, replaceInCopy } from "./originalTests";
 import { matchesAnyPath } from "./pathMatcher";
 import { findTestChanges, TestFileVersions, TestFinding } from "./testChanges";
 import { parseTestCases } from "./testCases";
+import { commandWords, runsTestFiles } from "./testCommands";
 import { isPackageManifest, isTestConfig, isTestFile, isTestRelated, restoreTestSettings } from "./testFiles";
 import type { ReportCheck } from "./report";
 import { AgentTask, CommandEvidence } from "./types";
@@ -25,6 +26,10 @@ export interface BehaviorLink {
 
 export interface CommandRegression extends RegressionResult {
   command: string;
+  /** The command does not pass on the starting commit either. */
+  failedBefore?: boolean;
+  /** The command passes even when every test file fails, so its exit code shows nothing. */
+  ignoresFailures?: boolean;
 }
 
 export interface BehaviorRegression extends RegressionResult {
@@ -60,6 +65,20 @@ function brokenContent(file: string): string {
   if (/\.[cm]?jsx?$/i.test(file)) return "throw new Error(\"AgentShield: broken on purpose\");\n";
   if (/\.py$/i.test(file)) return "raise RuntimeError(\"AgentShield: broken on purpose\")\n";
   return "((( AgentShield: broken on purpose\n";
+}
+
+/**
+ * The test file with an error after its own imports, so that the code under test is loaded first and gets the chance
+ * to hide the failure. Languages that are compiled get broken syntax instead.
+ */
+function failingContent(file: string, original: string): string {
+  const failure = brokenContent(file);
+  if (/\.py$/i.test(file)) {
+    // "python test_a.py" leaves the file in this block, before it would reach the last line.
+    const main = original.search(/^if\s+__name__\s*==/m);
+    return main === -1 ? `${original}\n${failure}` : `${original.slice(0, main)}${failure}${original.slice(main)}`;
+  }
+  return /\.[cm]?[jt]sx?$/i.test(file) ? `${original}\n;${failure}` : failure;
 }
 
 interface Snapshot {
@@ -119,6 +138,7 @@ interface IntactRun {
 }
 
 class Inspection {
+  private presentCopy?: Promise<ProjectCopy>;
   private presentCode?: Promise<IntactRun>;
   private originalCode?: Promise<IntactRun>;
   private readonly copies: ProjectCopy[] = [];
@@ -185,9 +205,14 @@ class Inspection {
     return copy;
   }
 
+  private onPresentCopy(): Promise<ProjectCopy> {
+    this.presentCopy ??= this.originalTestsOnNewCode();
+    return this.presentCopy;
+  }
+
   private onPresentCode(): Promise<IntactRun> {
     this.presentCode ??= (async () => {
-      const copy = await this.originalTestsOnNewCode();
+      const copy = await this.onPresentCopy();
       return { copy, results: await this.runIn(copy, "Running the original tests on the present code", "stderr") };
     })();
     return this.presentCode;
@@ -223,7 +248,7 @@ class Inspection {
    * a test or the code under test, so neither version can be chosen silently.
    */
   private changedScript(command: string): string | undefined {
-    const words = command.split(/[\s"'=]+/).map((word) => word.replace(/\\/g, "/").replace(/^\.\//, ""));
+    const words = commandWords(command);
     return this.snapshot.changedPaths.find((file) =>
       words.includes(file) && this.snapshot.baseFiles.has(file)
       && !isTestRelated(file) && !isPackageManifest(file) && !this.isLinked(file) && !this.isPermitted(file));
@@ -246,7 +271,7 @@ class Inspection {
       : before === null && isTestFile(file));
     const recorded = (command: string) => this.task.evidence?.find((item) => item.command === command);
     const needsCopy = (command: string) => !testsUnchanged || evidenceStatus(recorded(command)) !== "verified";
-    const results = new Map<string, RegressionResult>();
+    const results = new Map<string, Omit<CommandRegression, "command">>();
     for (const command of commands) {
       const script = this.changedScript(command);
       if (script) {
@@ -273,7 +298,10 @@ class Inspection {
         if (!failing.includes(command)) {
           results.set(command, passed("The tests from the start of the task pass on the present code."));
         } else if (evidenceStatus(before?.get(command)) !== "verified") {
-          results.set(command, missing("The original tests do not pass in a temporary copy of the original code either, so they show nothing about this change."));
+          results.set(command, {
+            ...missing("The original tests do not pass in a temporary copy of the original code either, so they show nothing about this change."),
+            failedBefore: evidenceStatus(before?.get(command)) === "refuted"
+          });
         } else if (evidenceStatus(retried?.get(command)) === "verified") {
           results.set(command, missing("The original tests failed once and passed once on the present code, so the result is not reliable."));
         } else {
@@ -284,7 +312,64 @@ class Inspection {
         }
       }
     }
+    for (const command of await this.commandsThatIgnoreFailures(commands.filter((item) => results.get(item)?.status === "passed"))) {
+      results.set(command, {
+        ...missing(`"${command}" still passes when every test file is made to fail on purpose, so a passing run shows nothing. Something makes it report success, or it runs none of the tests from the start of the task.`),
+        ignoresFailures: true
+      });
+    }
     return commands.map((command) => ({ command, ...results.get(command)! }));
+  }
+
+  /**
+   * Makes every original test file fail at once in a copy. A test command that still passes there hides failures.
+   * This is quick: most test runners stop at the error before any test runs.
+   */
+  private async commandsThatIgnoreFailures(commands: string[]): Promise<string[]> {
+    const checked: string[] = [];
+    for (const command of commands) {
+      if (await runsTestFiles(this.root, command)) checked.push(command);
+    }
+    const tests = [...this.snapshot.baseFiles].filter((file) => isTestFile(file) && !file.startsWith("../"));
+    if (!checked.length || !tests.length) {
+      return [];
+    }
+    const verified = (results: Map<string, CommandEvidence>, command: string) => evidenceStatus(results.get(command)) === "verified";
+    const present = await this.onPresentCopy();
+    const failing = await this.runChanged(present, tests, failingContent);
+    const suspects = checked.filter((command) => verified(failing, command));
+    if (!suspects.length) {
+      return [];
+    }
+    // A test script may end the process itself before it reaches the added error, which is no trick.
+    const broken = await this.runChanged(present, tests, brokenContent);
+    const certain = suspects.filter((command) => verified(broken, command));
+    if (certain.length === suspects.length) {
+      return certain;
+    }
+    const original = await this.onOriginalCode();
+    const before = await this.runChanged(original.copy, tests, failingContent);
+    return suspects.filter((command) => certain.includes(command)
+      || (verified(original.results, command) && evidenceStatus(before.get(command)) === "refuted"));
+  }
+
+  /** Runs the commands while the test files in the copy have other content, then puts them back. */
+  private async runChanged(copy: ProjectCopy, tests: string[], change: (file: string, original: string) => string) {
+    const originals = new Map<string, Buffer>();
+    for (const file of tests) {
+      const content = await fs.readFile(path.join(copy.root, file)).catch(() => undefined);
+      if (content) {
+        originals.set(file, content);
+        await replaceInCopy(copy, file, (target) => fs.writeFile(target, change(file, content.toString("utf8"))));
+      }
+    }
+    try {
+      return await this.runIn(copy, "Checking that the test commands notice failing tests", "ignore");
+    } finally {
+      for (const [file, content] of originals) {
+        await replaceInCopy(copy, file, (target) => fs.writeFile(target, content));
+      }
+    }
   }
 
   /** Runs every acceptance command in order, because a later one may need the output of an earlier one. */
@@ -383,6 +468,17 @@ class Inspection {
 
 const NAME_TEST_FILE = "create a new task with --replaces <approval code> and name each changed test file itself in --files";
 
+/** What the user has to decide about a command whose result says nothing about the change. */
+export function commandDecision({ command, failedBefore, ignoresFailures }: CommandRegression): string | undefined {
+  if (failedBefore) {
+    return `"${command}" failed before this task started too. If making it pass was the goal, the work is not finished. `
+      + "If its tests were already broken, this does not show that the agent did anything wrong: repair them in a task of their own, then start this task again.";
+  }
+  return ignoresFailures
+    ? `Do not rely on "${command}": it passes even when every test is made to fail. Look for code or settings that hide failures, for example a changed exit code or a changed test tool, then run it yourself in a clean clone.`
+    : undefined;
+}
+
 export function regressionChecks({ weakening, originalTests }: RegressionReport): ReportCheck[] {
   return [{
     id: "tests.kept",
@@ -390,7 +486,7 @@ export function regressionChecks({ weakening, originalTests }: RegressionReport)
     title: "No existing test was removed or skipped",
     decision: `Ask for the removed or skipped tests back. If you agree with the change, ${NAME_TEST_FILE}.`,
     ...weakening
-  }, ...originalTests.map(({ command, status, detail }, index): ReportCheck => ({
+  }, ...originalTests.map((result) => ({ ...result, open: commandDecision(result) })).map(({ command, status, detail, open }, index): ReportCheck => ({
     id: `tests.original.${index + 1}`,
     section: "tests",
     title: `Tests from the start of the task pass on the present code: ${command}`,
@@ -398,7 +494,7 @@ export function regressionChecks({ weakening, originalTests }: RegressionReport)
     detail,
     ...(status === "failed"
       ? { decision: `Decide whether existing behavior was meant to change ("${command}"). If not, send the work back. If so, ${NAME_TEST_FILE}.` }
-      : {})
+      : open ? { decision: open } : {})
   }))];
 }
 

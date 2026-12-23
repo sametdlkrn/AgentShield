@@ -105,4 +105,45 @@ describe("report on existing behavior", () => {
     expect(report.answers.claims.proven).toEqual(["Login works"]);
     expect(report.answers.conditions.missing).toEqual(["Login works"]);
   });
+
+  const direct = ["--accept", "node src/login.test.js", "--behavior-command", "1: 2"];
+
+  it("does not accept a test command when the changed code hides its failures", async () => {
+    const task = await createTask(...direct);
+    await write("src/login.js", "process.exit(0);\n");
+    const { report, exitCode } = await finish(task);
+    expect(report.answers.commandRuns[1].exitCode).toBe(0);
+    expect(exitCode).toBe(1);
+    expect(report.answers.conditions.missing).toContain("Login works");
+    const about = report.answers.decisions.filter((item: string) => item.includes("login.test.js"));
+    expect(about).toEqual([expect.stringMatching(/^Do not rely on "node src\/login\.test\.js"/)]);
+  });
+
+  it("does not accept a test command that never fails", async () => {
+    const task = await createTask("--accept", "node src/login.test.js || exit 0", "--behavior-command", "1: 2");
+    await write("src/login.js", "exports.login = () => true;\n");
+    const { report, exitCode } = await finish(task);
+    expect(exitCode).not.toBe(0);
+    expect(report.answers.decisions.join("\n")).toContain("Do not rely on \"node src/login.test.js || exit 0\"");
+  });
+
+  it("accepts a test script that ends the process itself", async () => {
+    await write("src/login.test.js", `${loginTest}process.exit(0);\n`);
+    git("commit", "-qam", "ends itself");
+    const task = await createTask(...direct);
+    await write("src/reset.js", "exports.reset = () => true;\n");
+    expect((await finish(task)).exitCode).toBe(0);
+  });
+
+  it("calls a command broken before the task, instead of blaming the agent first", async () => {
+    await write("src/old.test.js", "throw new Error('broken long ago');\n");
+    git("add", "-A");
+    git("commit", "-qm", "broken test");
+    const task = await createTask("--accept", "node src/old.test.js", "--behavior-command", "1: 2");
+    await write("src/reset.js", "exports.reset = () => true;\n");
+    const { report, exitCode } = await finish(task);
+    expect(exitCode).toBe(2);
+    const about = report.answers.decisions.filter((item: string) => item.includes("old.test.js"));
+    expect(about).toEqual([expect.stringMatching(/^"node src\/old\.test\.js" failed before this task started too\./)]);
+  });
 });

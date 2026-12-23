@@ -119,6 +119,15 @@ describe("protected files that git ignores", () => {
     expect(paths((await check("--approved", code)).result)).toEqual(["A .env"]);
   });
 
+  it("sees new files that pytest loads by itself, except in installed packages", async () => {
+    const { code } = await createTask();
+    await write("local/conftest.py", "x = 1\n");
+    await write("local/tool.egg-info/entry_points.txt", "[pytest11]\n");
+    await write("local/venv/lib/site-packages/pkg/conftest.py", "x = 1\n");
+
+    expect(paths((await check("--approved", code)).result)).toEqual(["A local/conftest.py", "A local/tool.egg-info/entry_points.txt"]);
+  });
+
   it("covers protectedPaths from the project config", async () => {
     await write("agentshield.config.json", JSON.stringify({ protectedPaths: ["local/keys/**"] }));
     await write("local/keys/a.pem", "1\n");
