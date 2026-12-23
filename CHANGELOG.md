@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - `start` tries the acceptance commands once on the starting code, in a temporary copy, and names those that already fail. `--no-try` leaves this out. The report also says when a command failed before the task too, and no longer blames the agent first. The verdict stays `rejected`, because a failing command cannot show that the work is finished.
 - `report --approved` makes every original test file fail on purpose and checks that the test commands notice it. A command that still passes counts as missing evidence. Before, code or settings that hide failures could be accepted when a behavior was linked only with `--behavior-command`.

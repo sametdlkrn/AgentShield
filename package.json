@@ -1,7 +1,7 @@
 {
   "name": "agentshield-contract",
   "displayName": "AgentShield",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "A local AI developer safety tool for guarding projects from unsafe agent changes.",
   "license": "MIT",
   "author": "sametdlkrn",

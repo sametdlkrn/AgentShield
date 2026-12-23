@@ -75,7 +75,7 @@ agentshield finish --no-push --claim "1: All tests pass"
 agentshield report --require-accepted --approved 7KQ2-9XWM-4T8C-P13N
 ```
 
-The report includes these lines. They are copied from a run of version 0.4.0 and shortened where you see `[...]`:
+The report includes these lines. They are copied from a run of version 0.5.0 and shortened where you see `[...]`:
 
 ```text
 **Verdict: REJECTED**
@@ -115,6 +115,7 @@ Good to know when you describe the task:
 You can give every part in the command, as in the example above. `start` asks only for what is missing and never fills in a part by itself. If the repository has the [GitHub checks](#github-checks), it shows the complete line for `AGENTSHIELD_APPROVALS` instead of the code alone.
 
 - `--from <branch>` for `start` and `--into <branch>` for `finish` name a branch other than the default one. The pushed version of that branch is used. A branch that was never pushed is taken from your computer.
+- `start` runs the commands once on the starting code and names those that already fail. Repair such tests first, unless making them pass is the task. `start --no-try` leaves this out.
 - `finish -m <message>` sets the commit message. Otherwise it is the scope.
 - `finish --yes` commits and pushes without asking.
 - If you answer no or the push fails, run `finish` again. The tests are not repeated while the code is the same.
