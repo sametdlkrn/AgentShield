@@ -1,5 +1,6 @@
 import { CheckStatus, conditionTitle, DecisionReport, inline, readableTime, ReportCheck, ReportSection, Verdict } from "./report";
 import { ChangedFile } from "./types";
+import { untestedReason } from "./testedChanges";
 import { UnnoticedChanges, unnoticedRows } from "./unnoticedChanges";
 import { UntestedLines, untestedRows } from "./untestedLines";
 
@@ -19,6 +20,10 @@ interface Topic {
   covers: (check: ReportCheck) => boolean;
   /** Said when all of its checks passed. */
   good: (report: DecisionReport, checks: ReportCheck[]) => string;
+  /** Said instead of "Not known", when the check itself shows the gap. */
+  openLabel?: string;
+  /** Said instead of "Yes". */
+  goodLabel?: (report: DecisionReport) => string;
   /** Left out of the short answers while all of its checks pass. */
   onlyProblems?: boolean;
 }
@@ -29,6 +34,10 @@ const titles = (checks: ReportCheck[]) => checks.map(ownWords).join("; ");
 const inSection = (section: ReportSection) => (check: ReportCheck) => check.section === section;
 const nothingFound = () => "No problem found.";
 const isFileLimit = (check: ReportCheck) => check.section === "scope" && check.id !== "scope.record" && check.id !== "scope.policy";
+
+const isAboutNewCode = (check: ReportCheck) => ["tests.ran", "tests.noticed", "tests.tried"].includes(check.id);
+
+const allowsUntested = ({ change, task }: DecisionReport) => Boolean(change?.files.some((file) => untestedReason(task, file.path) !== undefined));
 
 const topics: Topic[] = [
   {
@@ -64,8 +73,16 @@ const topics: Topic[] = [
   {
     question: "Are the tests from before the task still in place and passing?",
     heading: "Tests from before the task",
-    covers: inSection("tests"),
+    covers: (check) => check.section === "tests" && !isAboutNewCode(check),
     good: nothingFound
+  },
+  {
+    question: "Does a test notice every change in the code?",
+    heading: "Tests for the changed code",
+    covers: isAboutNewCode,
+    good: (_report, checks) => checks[checks.length - 1].detail,
+    openLabel: "No",
+    goodLabel: (report) => (allowsUntested(report) ? "Yes, except where you allowed it" : "Yes")
   },
   {
     question: "Are the packages the project uses in order?",
@@ -111,17 +128,24 @@ function shortAnswers(report: DecisionReport): string[] {
       return [];
     }
     const status = open[0]?.status ?? "passed";
+    // A change that was not tried stays unknown.
+    const label = status === "missing" && topic.openLabel && open.some((check) => check.id !== "tests.tried") ? topic.openLabel
+      : status === "passed" && topic.goodLabel ? topic.goodLabel(report) : answerLabels[status];
     const text = open.length
       ? [...new Set(open.map((check) => (hasOwnWords(check) ? `${ownWords(check)}${check.status === status ? "" : " (not known)"}` : firstSentence(check.detail).replace(/\.$/, ""))))].join("; ")
       : topic.good(report, own);
-    return [`- ${topic.question} **${answerLabels[status]}.** ${inline(text)}`];
+    return [`- ${topic.question} **${label}.** ${inline(text)}`];
   });
 }
 
-function meaning({ verdict, checks }: DecisionReport): string {
+function meaning(report: DecisionReport): string {
+  const { verdict, checks } = report;
   const count = (status: CheckStatus) => checks.filter((check) => check.status === status).length;
   if (verdict === "accepted") {
-    return `All ${checks.length} checks passed. AgentShield found no reason against this work. Read the change yourself before you merge it.`;
+    const tested = checks.some((check) => check.id === "tests.noticed");
+    return "The work keeps to the task you approved, your commands and the tests from before the task pass"
+      + `${allowsUntested(report) ? ", and a test notices every change except in the files you allowed without one" : tested ? ", and a test notices every change in the code" : ""} `
+      + `(${checks.length} of ${checks.length} checks). This does not prove that the code is free of errors. Read the change before you merge it.`;
   }
   if (verdict === "rejected") {
     const unknown = count("missing");
@@ -173,7 +197,7 @@ function untestedLines(lines: UntestedLines | null): string[] {
   return [
     ...(places.length
       ? [
-        "None of your commands ran this code, so nothing shows that it works. This does not change the verdict. Code that runs only in a browser is listed too.",
+        "None of your commands ran this code, so nothing shows that it works. The work is accepted only when a test runs it or you allow it. Code that runs only in a browser is listed too.",
         "",
         ...table(["File", "Line", "Did not run"], untestedRows(lines))
       ]
@@ -189,22 +213,19 @@ function unnoticedChanges(unnoticed: UnnoticedChanges | null): string[] {
   if (!unnoticed) {
     return ["Not tried."];
   }
-  const { changes, tried, untried, reason } = unnoticed;
-  if (reason) {
-    return [inline(reason)];
-  }
+  const { changes, tried, untried, untriedFiles, reason } = unnoticed;
   if (!tried && !untried) {
-    return ["No change in existing code that could be tried."];
+    return ["There was no change to try."];
   }
   return [
     ...(changes.length
       ? [
-        "AgentShield put the old code back at these places, one at a time, and your commands still passed. So no test shows that the new code is right there. If the change was only meant to tidy up the code, that is expected. This does not change the verdict.",
+        "AgentShield put the old code back at these places, one at a time, and your commands still passed. So no test shows that the new code is right there. If the change was only meant to tidy up the code, that is expected, but you have to say so in the task.",
         "",
         ...table(["File", "Line", "Before", "Now"], unnoticedRows(unnoticed))
       ]
       : tried ? [`None found in ${tried} change(s): with the old code put back, a command failed each time.`] : []),
-    ...(untried ? [...(tried ? [""] : []), `Not tried, because the time was up: ${untried} change(s). Allow more with --try-minutes.`] : [])
+    ...(untried ? [...(tried ? [""] : []), inline(`Not tried: ${untried} change(s) in ${untriedFiles.join(", ")}. ${reason ?? "The time was up."}`)] : [])
   ];
 }
 

@@ -50,7 +50,7 @@ it("rejects a wrong password", () => { require("assert").strictEqual(login("no")
 
 async function createTask(...extra: string[]): Promise<{ id: string; code: string }> {
   const { output } = await cli("task", "create", "--agent", "test", "--scope", "Password reset", "--files", "src/**",
-    "--preserve", "Login works", "--accept", "node verify.js", ...extra);
+    "--preserve", "Login works", "--accept", "node verify.js", "--allow-untested", "src/**: other tests cover this rule", ...extra);
   return { id: /TASK-\d+/.exec(output)![0], code: /Approval code: (\S+)/.exec(output)![1] };
 }
 

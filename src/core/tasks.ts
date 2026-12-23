@@ -18,11 +18,11 @@ export const START = "<!-- AGENTSHIELD_TASKS_START -->";
 export const END = "<!-- AGENTSHIELD_TASKS_END -->";
 const NONE = "(none)";
 // A list section ends where the next of these fields starts.
-const CONTRACT_FIELDS = ["Base Commit", "Contract Digest", "Ignored Files Digest", "Packages Digest", "Allowed Dependencies", "Allowed Test Checks", "Behavior Tests", "Protected Behaviors", "Acceptance Commands", "Claims", "Evidence", "Reasons", "Allowed Files"];
+const CONTRACT_FIELDS = ["Base Commit", "Contract Digest", "Ignored Files Digest", "Packages Digest", "Allowed Dependencies", "Allowed Test Checks", "Allowed Untested", "Behavior Tests", "Protected Behaviors", "Acceptance Commands", "Claims", "Evidence", "Reasons", "Allowed Files"];
 
 export type CreateTaskInput =
   Pick<AgentTask, "agentName" | "scope" | "summary" | "allowedFiles"> &
-  Partial<Pick<AgentTask, "protectedBehaviors" | "acceptanceCommands" | "allowedDependencies" | "allowedTestChecks" | "behaviorTests">>;
+  Partial<Pick<AgentTask, "protectedBehaviors" | "acceptanceCommands" | "allowedDependencies" | "allowedTestChecks" | "allowedUntested" | "behaviorTests">>;
 
 export async function ensureTasksFile(root: string): Promise<string> {
   const target = path.join(root, TASKS_FILE);
@@ -71,6 +71,7 @@ function digestContract(task: AgentTask): string {
     ...(task.allowedDependencies ? [{ allowedDependencies: dependencyLines(task.allowedDependencies) }] : []),
     ...(task.packagesDigest ? [`packages ${task.packagesDigest}`] : []),
     ...(task.allowedTestChecks ? [{ allowedTestChecks: dependencyLines(task.allowedTestChecks) }] : []),
+    ...(task.allowedUntested ? [{ allowedUntested: dependencyLines(task.allowedUntested) }] : []),
     ...(task.behaviorTests ? [{ behaviorTests: behaviorTestLines(task, task.behaviorTests) }] : []),
     ...(task.reasons ? [{ reasons: renderReasons(task.reasons) }] : [])
   ];
@@ -108,6 +109,7 @@ ${task.reasons ? `- Reasons:\n${listToMarkdown(renderReasons(task.reasons))}\n` 
 ${task.ignoredFilesDigest ? `- Ignored Files Digest: ${task.ignoredFilesDigest}\n` : ""}${
   task.packagesDigest ? `- Packages Digest: ${task.packagesDigest}\n` : ""}${
   task.allowedTestChecks ? `- Allowed Test Checks:\n${listToMarkdown(dependencyLines(task.allowedTestChecks))}\n` : ""}${
+  task.allowedUntested ? `- Allowed Untested:\n${listToMarkdown(dependencyLines(task.allowedUntested))}\n` : ""}${
   task.allowedDependencies ? `- Allowed Dependencies:\n${listToMarkdown(dependencyLines(task.allowedDependencies))}\n` : ""}${
   task.behaviorTests ? `- Behavior Tests:\n${listToMarkdown(behaviorTestLines(task, task.behaviorTests))}\n` : ""}- Protected Behaviors:
 ${listToMarkdown(task.protectedBehaviors)}
@@ -153,6 +155,7 @@ export function parseTasks(markdown: string): AgentTask[] {
     const named = (name: string) => reasons(name).map((item) => ({ name: item.subject, reason: item.text }));
     const allowedDependencies = named("Allowed Dependencies");
     const allowedTestChecks = named("Allowed Test Checks");
+    const allowedUntested = named("Allowed Untested");
     const behaviorTests = parseBehaviorTests(list("Behavior Tests"), list("Protected Behaviors"), list("Acceptance Commands"));
     const statedReasons = reasons("Reasons");
     const status = field("Status") === "completed" ? "completed" : "active";
@@ -170,6 +173,7 @@ export function parseTasks(markdown: string): AgentTask[] {
       ...(ignoredFilesDigest ? { ignoredFilesDigest } : {}),
       ...(packagesDigest ? { packagesDigest } : {}),
       ...(allowedTestChecks.length ? { allowedTestChecks } : {}),
+      ...(allowedUntested.length ? { allowedUntested } : {}),
       ...(allowedDependencies.length ? { allowedDependencies } : {}),
       ...(behaviorTests.length ? { behaviorTests } : {}),
       ...(statedReasons.length ? { reasons: statedReasons } : {}),
@@ -223,6 +227,7 @@ export async function createTask(
     acceptanceCommands: (input.acceptanceCommands ?? []).map(cleanCommand).filter(Boolean),
     ...(input.allowedDependencies?.length ? { allowedDependencies: input.allowedDependencies } : {}),
     ...(input.allowedTestChecks?.length ? { allowedTestChecks: input.allowedTestChecks } : {}),
+    ...(input.allowedUntested?.length ? { allowedUntested: input.allowedUntested } : {}),
     ...(input.behaviorTests?.length ? { behaviorTests: input.behaviorTests } : {}),
     baseCommit: replaced ? replaced.baseCommit : await getHeadCommit(root),
     contractDigest: null,

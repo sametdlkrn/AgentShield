@@ -16,6 +16,7 @@ import { matchesAnyPath } from "./pathMatcher";
 import { compareImports } from "./pythonImports";
 import { isContractEdited, listTasks } from "./tasks";
 import { findTestChecks, testCheckReport } from "./testChecks";
+import { testedChangeChecks, untestedReason } from "./testedChanges";
 import { DEFAULT_MINUTES, findUnnoticedChanges } from "./unnoticedChanges";
 import { isCheckPassing, isRiskAllowed, levelFromScore, scoreChangedFiles } from "./risk";
 import { findUntestedLines } from "./untestedLines";
@@ -314,10 +315,21 @@ export async function createReport(
   const untestedLines = await findUntestedLines(root, task, { changedPaths, isUnchecked: leftOut, run });
   const unnoticedChanges = run
     ? await findUnnoticedChanges(root, task, {
-      changedPaths, isUnchecked: leftOut, untested: untestedLines.places, minutes: options.tryMinutes ?? DEFAULT_MINUTES
+      changedPaths,
+      // What the user accepts without a test needs no trial. This also keeps slow tests from deciding about it.
+      isUnchecked: (file) => leftOut(file) || untestedReason(task, file) !== undefined,
+      untested: untestedLines.places,
+      isMeasured: (file) => untestedLines.measured && !untestedLines.unmeasured.some((item) => item.file === file),
+      minutes: options.tryMinutes ?? DEFAULT_MINUTES
     })
     : undefined;
   const checkedPaths = change?.files.map((file) => file.path) ?? [];
+  // While a command fails, that is the first thing to settle, and there is nothing to learn from trying.
+  const allPass = task.acceptanceCommands.length > 0
+    && task.acceptanceCommands.every((command) => evidenceStatus(task.evidence?.find((item) => item.command === command)) === "verified");
+  const tested = unnoticedChanges && allPass
+    ? testedChangeChecks(task, change?.files ?? [], untestedLines, unnoticedChanges)
+    : { checks: [], notCovered: [] };
   // After the runs, so that the packages are compared as the commands used them.
   const packages = change ? await comparePackages(root, task, change.files, Boolean(options.skipIgnoredFiles)) : undefined;
   // This starts the project's own Python, so it needs the same permission as the commands.
@@ -384,9 +396,9 @@ export async function createReport(
     commandRuns: commandRuns(task, delivered),
     untestedLines,
     unnoticedChanges,
-    alsoNotCovered: [...(packages?.notCovered ?? []), ...imports.notCovered],
+    alsoNotCovered: [...tested.notCovered, ...(packages?.notCovered ?? []), ...imports.notCovered],
     extraChecks: [
-      ...[packages?.check, imports.check].flatMap((check) => check ?? []), ...regressionChecks(regression, look), ...testChecks, ...combined
+      ...[packages?.check, imports.check].flatMap((check) => check ?? []), ...regressionChecks(regression, look), ...testChecks, ...tested.checks, ...combined
     ],
     extraDecisions: [
       ...regressionDecisions(regression),

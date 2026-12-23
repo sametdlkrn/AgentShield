@@ -110,6 +110,8 @@ export interface AgentTask {
   packagesDigest?: string;
   /** Files whose changed code may look at whether a test is running. Absent when there are none. */
   allowedTestChecks?: AllowedDependency[];
+  /** Files whose changed code counts without a test that notices it. Absent when there are none. */
+  allowedUntested?: AllowedDependency[];
   /** Dependencies the user allows the agent to add. Absent when there are none. */
   allowedDependencies?: AllowedDependency[];
   /** Tests linked to protected behaviors. Absent when there are none. */

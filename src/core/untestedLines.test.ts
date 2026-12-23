@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getGitChanges } from "../git/gitClient";
 import { runAcceptanceCommands } from "./claims";
 import { AgentTask } from "./types";
-import { findUntestedLines, untestedDecisions, UntestedLines, untestedRows } from "./untestedLines";
+import { findUntestedLines, untestedByFile, UntestedLines, untestedRows } from "./untestedLines";
 
 // These tests start many processes, which can be very slow on Windows. The limit only ends a test that hangs.
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
@@ -78,7 +78,7 @@ describe("findUntestedLines", () => {
       ["src/price.js", "6", "return 2;"],
       ["src/screen.js", "1", "exports.show = () => 2;"]
     ]);
-    expect(untestedDecisions(result)).toEqual([expect.stringContaining("src/price.js (line 2 (part), 6)")]);
+    expect(untestedByFile(result.places)).toContain("src/price.js (line 2 (part), 6)");
     expect(git("status", "--porcelain")).toBe(before);
     expect(await fs.readFile(path.join(root, "src/new.js"), "utf8")).toBe("exports.added = () => 3;\n");
     expect(await fs.readdir(path.join(directory, "tmp"))).toEqual([]);

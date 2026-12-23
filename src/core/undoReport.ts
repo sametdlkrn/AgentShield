@@ -1,5 +1,6 @@
 import { TASKS_FILE } from "./ownFiles";
 import { CheckStatus, inline } from "./report";
+import { CODE_FILE, isTestRelated } from "./testFiles";
 import { TrialBranch, TrialCheck } from "./trial";
 
 export type UndoVerdict = "safe" | "breaks_other_work" | "not_separable" | "uncertain";
@@ -56,11 +57,13 @@ export function undoCommands(plan: UndoPlan, settle: Settlement[], accept: strin
     }
   });
   const files = quoteForShells(plan.files.join(","));
+  // The old code comes back, and no test has to notice that. The user decides so by running these commands.
+  const untested = plan.files.filter((file) => CODE_FILE.test(file) && !isTestRelated(file)).map((file) => ` --allow-untested ${quoteForShells(`${file}: Undoes ${id}`)}`).join("");
   const quoted = accept.flatMap((command) => quoteForShells(command) ?? []);
   if (files === undefined || plan.files.some((file) => /[,*?]/.test(file))) {
     lines.push("# A file name cannot be quoted safely here. Create a task by hand that allows exactly the files listed above.");
   } else {
-    lines.push(["agentshield task create --agent me", `--scope 'Undo ${id}'`, `--files ${files}`,
+    lines.push(["agentshield task create --agent me", `--scope 'Undo ${id}'`, `--files ${files}${untested}`,
       ...quoted.map((command, index) => `--accept ${command} --preserve 'Other work passes command ${index + 1}' --behavior-command '${index + 1}: ${index + 1}'`)].join(" "));
     lines.push(`agentshield task complete TASK_ID_FROM_ABOVE${quoted.length ? " --claim '1: Other work still passes'" : ""}`);
   }

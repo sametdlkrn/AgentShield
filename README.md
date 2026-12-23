@@ -80,7 +80,7 @@ The report starts like this. The lines are copied from a real run and shortened 
 ```text
 **Verdict: REJECTED**
 
-Do not merge this work yet. 2 of 12 checks failed.
+Do not merge this work yet. 2 of 14 checks failed.
 
 ## What to do now
 
@@ -110,7 +110,7 @@ You run both commands yourself, in any git repository with at least one commit.
 
 | Verdict | What to do |
 | --- | --- |
-| `ACCEPTED` | Every check passed. Read the change and decide whether to merge it. |
+| `ACCEPTED` | The contract checks passed, and a test notices every change in the code, except where you allowed it without one. Read the change and decide whether to merge it. |
 | `REJECTED` | At least one check failed. The report says which one. Send the work back or undo it. |
 | `INSUFFICIENT EVIDENCE` | Nothing failed, but something was not shown. The report lists what is missing. |
 
@@ -119,6 +119,7 @@ Good to know when you describe the task:
 - Name only the files the agent needs, for example `src/login/**`. Anything else it changes stops `finish`.
 - Do not name an existing test file unless it has to change. AgentShield then judges by its new version.
 - Every behavior needs a command or test that covers it. Without one, the report cannot accept the task.
+- New behavior needs a test too. Is the task only tidying up, where nothing should change? Then say so with `--allow-untested "src/list.ts: only tidied up"`.
 - Commit or move your own unfinished changes first. `start` stops otherwise, because they would count as the agent's work.
 
 ### Options of start and finish
@@ -252,7 +253,7 @@ You need these only to change a task or to work without `start` and `finish`.
 **What it cannot do**
 
 - It does not block the agent while it works. It shows afterwards what happened.
-- It is only as good as your tests. The report lists [changed lines that no test ran](#changed-lines-that-no-test-ran) and [changes that no test notices](#changes-that-no-test-notices), but it cannot know what a test should have asked. `ACCEPTED` does not prove that the code is free of errors.
+- It is only as good as your tests. The report lists [changed lines that no test ran](#changed-lines-that-no-test-ran) and [changes that no test notices](#changes-that-no-test-notices), and does not accept them without your permission, but it cannot know what a test should have asked. `ACCEPTED` does not prove that the code is free of errors.
 - It does not judge what a claim says. "Verified" means that the linked command passed. "All tests pass" can be measured that way. "The payment system is secure" cannot, whatever the exit code is.
 - A report on your computer and one on GitHub [do not cover the same](#local-report-and-github-report).
 - Your commands run code the agent may have written, with your permissions. AgentShield is not a sandbox.
@@ -302,6 +303,7 @@ Optional parts of the contract:
 - `--behavior-test "1: src/auth/**/*.test.ts"` records which tests cover the first `--preserve` behavior.
 - `--behavior-command "1: 2"` links the first behavior to the second `--accept` command. The behavior then counts as preserved when that command passes with the original tests, without a claim from the agent.
 - `--allow-test-check "src/log.ts: no logging in tests"` lets the changed code in that file [look at whether a test is running](#code-that-looks-for-a-test). The reason is required.
+- `--allow-untested "src/list.ts: only tidied up"` accepts the changed code in that file [without a test that notices it](#changes-that-no-test-notices). The reason is required, and the report shows it under the verdict. A pattern such as `"src/**: only tidied up"` works too.
 - `--replaces <approval code>` changes a contract you approved earlier, for example to allow one more file. Repeat the other options. The new task keeps the old starting point, so everything done since then is still measured. Use only the new code afterwards.
 
 The task records the current commit. `agentshield check` then measures everything changed since that commit, including changes the agent has already committed. With several active tasks it measures from their common ancestor. `--files` is required; pass `"**"` to allow every file on purpose.
@@ -388,7 +390,7 @@ What the code does not cover:
 
 [How to read the report](#how-to-read-the-report) explains its parts. This section describes the rules behind them. In JSON the steps and answers are under `answers`; `answers.hints` holds the points that do not change the verdict.
 
-The part "What this verdict does not tell you" lists skipped or unchecked files, changed code that no test ran, a behavior that rests only on your choice of command, and the text of the agent's claims. In JSON this list is `notCovered`. It does not change the verdict.
+The part "What this verdict does not tell you" lists skipped or unchecked files, code you allowed without a test, deleted code, a behavior that rests only on your choice of command, and the text of the agent's claims. In JSON this list is `notCovered`. It does not change the verdict.
 
 ```bash
 agentshield report <taskId>
@@ -455,7 +457,7 @@ Limits:
 - Tests that need `.env`, the `.git` folder, a submodule or another file that git ignores may not run in the copy. They count as missing evidence, not as passed.
 - Moving code that an original test imports makes that test fail.
 - Tests that were already failing cannot show anything. `start` tries the commands on the starting code and names those that fail, so that you can repair them first.
-- The acceptance commands run up to four times in all, plus one to four short runs with failing tests or broken code, plus once or twice for each linked test file, and once more for the untested lines below. Then come up to three minutes for the [changes that no test notices](#changes-that-no-test-notices).
+- The acceptance commands run up to four times in all, plus one to four short runs with failing tests or broken code, plus once or twice for each linked test file, and once more for the untested lines below. Then come up to ten minutes for the [changes that no test notices](#changes-that-no-test-notices).
 
 ### Code that looks for a test
 
@@ -472,14 +474,14 @@ A test can pass because it never reaches the changed code. With `--approved`, `r
 | src/price.js | 2 (part) | return 0; |
 | src/upload.tsx | 40-46 | function warn() { |
 
-"Part" means that another part of the line did run. When a condition changed, both of its outcomes must have been reached. The list does not affect the verdict; it tells you where to look yourself.
+"Part" means that another part of the line did run. When a condition changed, both of its outcomes must have been reached. While a line is listed, the verdict is `insufficient_evidence`. Ask for a test, or allow the file with `--allow-untested`.
 
 Limits:
 
 - A line that ran can still be wrong. If a test runs it but does not check its result, it is not listed.
 - Only code that runs in Node.js or Python is seen. Code that your tests run in a real browser is listed although it ran.
 - Python needs version 3.11 or newer. On 3.11 it cannot be measured while a coverage tool runs. A command that sets `PYTHONPATH` itself, or `tox`, can keep AgentShield from seeing the tests. The report says so.
-- Test files are left out. Changed code in other languages is named as not measured.
+- Test files are left out. Changed code in other languages is named as not measured. The next step tries it instead.
 - When the commands do not work in the copy, the report says that it could not measure, instead of listing lines.
 
 ### Changes that no test notices
@@ -490,11 +492,26 @@ A test can run a line without checking its result. With `--approved`, `report` t
 | --- | --- | --- | --- |
 | src/risk.ts | 40 | if (score > 60) return "HIGH"; | if (score > 80) return "HIGH"; |
 
-Look at such a line yourself, or ask for a test. In a pure refactoring the list is long and that is fine, because nothing was supposed to change. It does not affect the verdict, and it works for every programming language.
+Passing tests say nothing about such a change, so the verdict is `insufficient_evidence`. There are two ways to settle it:
 
-- It stops after three minutes and says how many changes were not tried. `--try-minutes 10` allows more, `--try-minutes 0` leaves it out.
-- Changes up to two lines apart are put back together. New files have no old version, so only the list above covers them.
+- Ask for a test that fails with the old code.
+- Allow the file, because the change was only meant to tidy up or because you checked it yourself. Only you can do that, in the task: `agentshield task create --replaces <approval code> ... --allow-untested "src/risk.ts: <reason>"`. The report names the file and your reason under the verdict. The agent cannot do this for you, because the task then has another approval code.
+
+This works for every programming language.
+
+- It stops after ten minutes. A change that was not tried counts as missing evidence, never as passed. The report says how many minutes to allow with `--try-minutes`. With slow tests, name the quickest command first in `--accept`, because one failing command is enough.
+- Changes up to two lines apart are put back together. A new file is taken away as a whole, when its lines could not be measured.
+- Deleted code is not tried, and neither are files that are not program code, such as styles and settings. The report names them under the verdict.
 - A change that is not listed was noticed by some test. That does not show that it is right. For a mistake that no test asks about, in code that a test does notice, you still have to read the change.
+
+### Does the same work always get the same verdict?
+
+Yes, when the code, the task and the options are the same, with two exceptions:
+
+- **Time.** A slow computer can try fewer changes in ten minutes. The verdict can then be `insufficient_evidence` where a faster one accepts. It is never the other way round: nothing is accepted because the time was up.
+- **Tests that do not always give the same result.** AgentShield repeats a failed original test, but it cannot make an unreliable test reliable.
+
+The report on GitHub uses the same rules, but [does not cover the same files](#local-report-and-github-report). `check` and `finish` give no verdict. `check` shows risk and scope, `finish` shows whether your commands pass. Only `report` decides.
 
 ## Several agents at once
 

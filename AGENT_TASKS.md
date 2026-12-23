@@ -680,4 +680,50 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/core/undoReport.ts
   - src/core/unnoticedChanges.ts
 
+### TASK-20261223184502
+- Agent: agent
+- Status: completed
+- Scope: Do not accept changes that no test notices
+- Summary: 
+- Base Commit: 6a9f3a4ef7749f9056b87845fa371eef06035924
+- Contract Digest: sha256:df33d48839f1e9d24cc8dfedecead14622f35b4fa964d08d4ac0bcf9d630bb12
+- Ignored Files Digest: none
+- Packages Digest: sha256:9a7df06a1bae59e62a827b5b30eb4a76567c596e06b52f81d182db1a2995ac19
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands keep working
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-23T18:46:25.278Z on sha256:2e1af56772ba7e9419c89d18dff00b4d0cb788ca9e6e64450506feda41f3c819: npm run build
+  - 2: exit 0 at 2026-12-23T19:13:35.542Z on sha256:2e1af56772ba7e9419c89d18dff00b4d0cb788ca9e6e64450506feda41f3c819: npm test
+- Allowed Files:
+  - CHANGELOG.md
+  - README.md
+  - src/cli/approval.test.ts
+  - src/cli/contractOptions.ts
+  - src/cli/ignoredFiles.test.ts
+  - src/cli/index.ts
+  - src/cli/missedCases.test.ts
+  - src/cli/regression.test.ts
+  - src/cli/release.test.ts
+  - src/cli/report.test.ts
+  - src/cli/reportLimits.test.ts
+  - src/core/approval.ts
+  - src/core/report.ts
+  - src/core/reportCollector.ts
+  - src/core/reportMarkdown.ts
+  - src/core/tasks.ts
+  - src/core/testedChanges.ts
+  - src/core/types.ts
+  - src/core/undoReport.ts
+  - src/core/unnoticedChanges.ts
+  - src/core/untestedLines.test.ts
+  - src/core/untestedLines.ts
+
 <!-- AGENTSHIELD_TASKS_END -->

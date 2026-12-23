@@ -21,13 +21,16 @@ export interface UnnoticedChanges {
   /** Changes for which the old code was put back and no command failed. */
   changes: UnnoticedChange[];
   tried: number;
-  /** Changes left out because the time was up. */
+  /** Changes that could not be tried. */
   untried: number;
-  /** Set when nothing could be tried. */
+  untriedFiles: string[];
+  /** Why nothing could be tried, when it was not only the time. */
   reason?: string;
+  /** How long trying all of them would take, when that can be told. */
+  minutesNeeded?: number;
 }
 
-export const DEFAULT_MINUTES = 3;
+export const DEFAULT_MINUTES = 10;
 /** Changes this close together belong to one edit. Put back alone, a part of it would often not even run. */
 const SAME_EDIT = 3;
 const COMMENT = /^\s*($|\/\/|\/\*|\*|#(?!!)|<!--|--\s|[{}()[\];,]+\s*$)/;
@@ -61,7 +64,8 @@ const linesOf = (source: string): string[] => source.split(/(?<=\n)/);
 const from = (start: number, count: number) => (count ? start - 1 : start);
 
 interface Trial extends UnnoticedChange {
-  content: string;
+  /** Null when the file did not exist. */
+  content: string | null;
 }
 
 /** One version of the file for each edit, with only that edit taken back. */
@@ -114,31 +118,33 @@ function takeTurns<T>(groups: T[][]): T[] {
 /**
  * Puts the old code back, one change at a time, in a temporary copy, and runs the commands. When all of them still
  * pass, no test can tell the old behavior from the new one, so nobody checked that the change is right. That is
- * normal for a pure refactoring. It works for every language and never affects the verdict.
+ * normal for a pure refactoring, but only the user can say that it is one. It works for every language.
  */
 export async function findUnnoticedChanges(root: string, task: AgentTask, options: {
   changedPaths: string[] | undefined;
   isUnchecked: (file: string) => boolean;
   /** Already known to be untested, so trying them would only repeat it. */
   untested: UntestedPlace[];
+  /** New files are tried as a whole, unless their lines were measured. */
+  isMeasured: (file: string) => boolean;
   minutes: number;
 }): Promise<UnnoticedChanges> {
-  const nothing = (reason?: string): UnnoticedChanges => ({ changes: [], tried: 0, untried: 0, ...(reason ? { reason } : {}) });
+  const nothing: UnnoticedChanges = { changes: [], tried: 0, untried: 0, untriedFiles: [] };
   const base = task.baseCommit;
   const files = (options.changedPaths ?? []).filter((file) => CODE_FILE.test(file) && !isTestRelated(file) && !options.isUnchecked(file)).sort();
   if (!base || !files.length) {
-    return nothing();
+    return nothing;
   }
   const commands = task.acceptanceCommands;
-  if (!commands.length || !commands.every((command) => evidenceStatus(task.evidence?.find((item) => item.command === command)) === "verified")) {
-    return nothing("Not tried, because not every acceptance command passes.");
-  }
-  if (commands.some((command) => command.replace(/\\/g, "/").includes(root.replace(/\\/g, "/")))) {
-    return nothing("Not tried, because a command contains the full path of the project and cannot run on a copy.");
-  }
-  if (options.minutes <= 0) {
-    return nothing("Not tried, because --try-minutes is 0.");
-  }
+  // Known before any run, so that every change that stays open is counted.
+  let trials: Trial[] = [];
+  const untriedFrom = (index: number, reason?: string, minutesNeeded?: number) => ({
+    untried: trials.length - index,
+    untriedFiles: [...new Set(trials.slice(index).map((trial) => trial.file))].sort(),
+    ...(reason ? { reason } : {}),
+    ...(minutesNeeded === undefined ? {} : { minutesNeeded })
+  });
+  const untriedAll = (reason: string) => ({ ...nothing, ...untriedFrom(0, reason) });
 
   try {
     return await withHonestGit(root, async (git, _ordinary, topLevel) => {
@@ -148,8 +154,15 @@ export async function findUnnoticedChanges(root: string, task: AgentTask, option
       for (const file of files) {
         const repositoryPath = path.posix.normalize(`${prefix}${file}`);
         const after = await fs.readFile(path.join(root, file), "utf8").catch(() => undefined);
-        // A new or deleted file has no old version to go back to. Its lines are measured elsewhere.
-        if (after === undefined || !existing.has(repositoryPath)) continue;
+        // A deleted file is not tried: with it back in place, nothing has to use it.
+        if (after === undefined) continue;
+        if (!existing.has(repositoryPath)) {
+          // Going back to the old state means that the file is gone.
+          if (!options.isMeasured(file) && linesOf(after).some((line) => !COMMENT.test(line))) {
+            groups.push([{ file, startLine: 1, endLine: after.replace(/\n$/, "").split("\n").length, before: "(no file)", after: "(new file)", content: null }]);
+          }
+          continue;
+        }
         const before = await git(["cat-file", "blob", `${base}:${repositoryPath}`]);
         // The copy gets the line ends of the present file, which on Windows can differ from what git stores.
         const oldText = /\r\n/.test(after) ? before.replace(/\r?\n/g, "\r\n") : before;
@@ -157,9 +170,18 @@ export async function findUnnoticedChanges(root: string, task: AgentTask, option
         groups.push(trialsFor(file, oldText, after, await lineChanges(git, base, repositoryPath))
           .filter((trial) => !known.some((place) => place.startLine <= trial.startLine && trial.endLine <= place.endLine)));
       }
-      const trials = takeTurns(groups);
+      trials = takeTurns(groups);
       if (!trials.length) {
-        return nothing();
+        return nothing;
+      }
+      if (!commands.length || !commands.every((command) => evidenceStatus(task.evidence?.find((item) => item.command === command)) === "verified")) {
+        return untriedAll("Not every one of your commands passes.");
+      }
+      if (commands.some((command) => command.replace(/\\/g, "/").includes(root.replace(/\\/g, "/")))) {
+        return untriedAll("A command contains the full path of the project, so it cannot run on a copy.");
+      }
+      if (options.minutes <= 0) {
+        return untriedAll("--try-minutes is 0.");
       }
 
       const copy = await copyCommit(git, topLevel, prefix, base, options.changedPaths!, packageFolders);
@@ -173,16 +195,21 @@ export async function findUnnoticedChanges(root: string, task: AgentTask, option
           for (const command of commands) {
             const left = end - Date.now();
             if (left <= 0 || await runWithin(copy.root, command, env, left) !== 0) {
-              return nothing(Date.now() >= end
-                ? `Not tried, because one run of the commands takes longer than ${options.minutes} minute(s). Allow more with --try-minutes.`
-                : `Not tried, because "${command}" did not pass in the temporary copy.`);
+              return untriedAll(Date.now() >= end
+                ? `One run of your commands takes longer than ${options.minutes} minute(s). Allow more with --try-minutes.`
+                : `"${command}" did not pass in the temporary copy.`);
             }
           }
-          const patience = Math.max(10_000, 5 * (Date.now() - started));
+          const oneRun = Date.now() - started;
+          const patience = Math.max(10_000, 5 * oneRun);
           let tried = 0;
           let writes = 0;
           // Python and other tools tell versions apart by size and by the second, so each version gets a second of its own.
-          const put = async (file: string, content: string | Buffer) => replaceInCopy(copy, file, async (target) => {
+          const put = async (file: string, content: string | Buffer | null) => replaceInCopy(copy, file, async (target) => {
+            if (content === null) {
+              await fs.rm(target, { force: true });
+              return;
+            }
             await fs.writeFile(target, content);
             const time = Date.now() / 1000 + 2 * (writes += 1);
             await fs.utimes(target, time, time);
@@ -203,30 +230,27 @@ export async function findUnnoticedChanges(root: string, task: AgentTask, option
             tried += 1;
             if (!noticed) changes.push(change);
           }
-          return { changes: changes.sort((a, b) => a.file.localeCompare(b.file) || a.startLine - b.startLine), tried, untried: trials.length - tried };
+          const sorted = changes.sort((a, b) => a.file.localeCompare(b.file) || a.startLine - b.startLine);
+          // A run that finds nothing takes the longest, so this is enough on the same computer.
+          return { changes: sorted, tried, ...untriedFrom(tried, undefined, tried < trials.length ? Math.ceil((trials.length + 1) * oneRun * 1.2 / 60_000) + 1 : undefined) };
         });
       } finally {
         await copy.remove();
       }
     });
   } catch (error) {
-    return nothing(`Not tried: ${error instanceof Error ? error.message : String(error)}`);
+    const message = `It could not be tried: ${error instanceof Error ? error.message : String(error)}`;
+    // Without a list of the changes, each file stands for one.
+    return trials.length ? untriedAll(message) : { ...nothing, untried: files.length, untriedFiles: files, reason: message };
   }
 }
 
 const LISTED = 15;
-const lineRange = ({ startLine, endLine }: UnnoticedChange) => (startLine === endLine ? String(startLine) : `${startLine}-${endLine}`);
+export const lineRange = ({ startLine, endLine }: UnnoticedChange) => (startLine === endLine ? String(startLine) : `${startLine}-${endLine}`);
 
 export function unnoticedRows({ changes }: UnnoticedChanges): string[][] {
   return [
     ...changes.slice(0, LISTED).map((change) => [change.file, lineRange(change), change.before || "(nothing)", change.after || "(removed)"]),
     ...(changes.length > LISTED ? [["...", "", "", `${changes.length - LISTED} more`]] : [])
   ];
-}
-
-export function unnoticedDecisions({ changes }: UnnoticedChanges): string[] {
-  return changes.length
-    ? [`No test notices ${changes.length} of the changes: ${changes.slice(0, 5).map((change) => `${change.file} (line ${lineRange(change)})`).join("; ")}${changes.length > 5 ? "; ..." : ""}. `
-      + "With the old code put back there, every command still passes. If the change was only meant to tidy up the code, that is expected. Otherwise check these lines yourself, or ask for a test."]
-    : [];
 }
