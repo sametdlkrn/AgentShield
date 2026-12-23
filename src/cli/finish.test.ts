@@ -125,6 +125,25 @@ describe("start", () => {
     expect(done.output).not.toMatch(/(\w{4}-){3}\w{4}/);
   });
 
+  it("names the commands that already fail before the agent starts, and leaves the project clean", async () => {
+    await write("verify.js", "require('fs').writeFileSync('left.txt', ''); process.exit(1);\n");
+    git("commit", "-qam", "broken before");
+    git("push", "-q", "origin", "main");
+    const { output, exitCode } = await start("--accept", "node -e 0");
+    expect(exitCode).toBe(0);
+    expect(output).toContain("These commands fail before the agent has changed anything:");
+    expect(output).toContain("\n- 1: node verify.js (exit 1)\nThat is fine when");
+    expect(output).not.toContain("- 2: node -e 0 (exit");
+    expect(git("status", "--porcelain")).toBe("?? AGENT_TASKS.md");
+  });
+
+  it("says when every command passes on the starting code, and can leave the try out", async () => {
+    expect((await start()).output).toContain("Every command passes on the starting code.");
+    git("switch", "-q", "main");
+    await fs.rm(path.join(root, "AGENT_TASKS.md"));
+    expect((await cli("start", "feature/b", ...contract, "--no-try")).output).not.toContain("starting code");
+  });
+
   it("starts from a named branch that was never pushed", async () => {
     git("switch", "-qc", "base/tests");
     await write("src/local.js", "not pushed\n");
@@ -193,6 +212,37 @@ describe("start", () => {
 });
 
 describe("finish", () => {
+  it("commits a file that was moved with git mv or removed with git rm", async () => {
+    await write("src/old.js", "1\n");
+    await write("agentshield.config.json", JSON.stringify({ allowedRiskLevel: "HIGH" }));
+    await write("src/gone.js", "2\n");
+    git("add", "-A");
+    git("commit", "-qm", "more files");
+    git("push", "-q", "origin", "main");
+    await start();
+    git("mv", "src/old.js", "src/new.js");
+    git("rm", "-q", "src/gone.js");
+    const { output, exitCode } = await finish("--no-push");
+    expect(output).toContain("Committed.");
+    expect(exitCode).toBe(0);
+    expect(git("status", "--porcelain")).toBe("");
+    expect(git("ls-tree", "--name-only", "HEAD", "src/").split("\n")).toEqual(["src/a.js", "src/new.js"]);
+  });
+
+  it("commits when the only change is a file removed with git rm", async () => {
+    await write("src/gone.js", "2\n");
+    await write("agentshield.config.json", JSON.stringify({ allowedRiskLevel: "HIGH" }));
+    git("add", "-A");
+    git("commit", "-qm", "more files");
+    git("push", "-q", "origin", "main");
+    await start();
+    git("add", "AGENT_TASKS.md");
+    git("commit", "-qm", "task");
+    git("rm", "-q", "src/gone.js");
+    expect((await finish("--no-push")).exitCode).toBe(0);
+    expect(git("ls-tree", "-r", "--name-only", "HEAD").split("\n")).not.toContain("src/gone.js");
+  });
+
   it("checks, commits everything including the task record, and pushes", async () => {
     await start();
     await write("src/a.js", "2\n");

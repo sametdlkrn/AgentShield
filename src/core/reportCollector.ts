@@ -7,7 +7,7 @@ import { isUnchecked, readContent, contentReader } from "./content";
 import { allowedReason, filesOfAllowedDependencies, findAddedDependencies, isLockfile } from "./dependencies";
 import { compareWithTarget, getGitChanges } from "../git/gitClient";
 import { buildReport, CommandRun, DecisionReport, MeasuredChange, ReportEvidence, ReportItem, statedReason } from "./report";
-import { checkRegression, regressionChecks, regressionDecisions } from "./regression";
+import { checkRegression, commandDecision, regressionChecks, regressionDecisions } from "./regression";
 import { landedWorkChecks } from "./landedWork";
 import { withIgnoredFiles } from "./ignoredFiles";
 import { lacksPackages } from "./packages";
@@ -313,8 +313,12 @@ export async function createReport(
   const allowedDependencyFiles = change
     ? await filesOfAllowedDependencies(root, change.baseCommit, change.files, [task])
     : new Set<string>();
-  const items = (texts: string[], evidence: (text: string) => ReportEvidence): ReportItem[] =>
-    texts.map((text) => ({ text, evidence: evidence(text) }));
+  // One cause gets one decision, wherever the command is used: a condition, a claim or a behavior.
+  const explained = (command: string | undefined, evidence: ReportEvidence): ReportEvidence => {
+    const result = regression.originalTests.find((item) => item.command === command);
+    const decision = result && commandDecision(result);
+    return decision && !evidence.decision && evidence.status !== "passed" ? { ...evidence, decision } : evidence;
+  };
 
   return buildReport({
     generatedAt: new Date().toISOString(),
@@ -329,10 +333,11 @@ export async function createReport(
     behaviors: regression.behaviors.map(({ text, status, detail }) => {
       // A failed command or claim disproves a behavior. Only its original test can show that it was kept.
       const present = behaviorEvidence(task, text, delivered);
-      return { text, evidence: present.status === "failed" ? present : { status, detail } };
+      const command = task.behaviorTests?.find((item) => item.behavior === text)?.command;
+      return { text, evidence: explained(command, present.status === "failed" ? present : { status, detail }) };
     }),
-    claims: task.claims?.map((claim) => ({ text: claim.text, evidence: claimEvidence(task, claim, delivered) })),
-    acceptance: items(task.acceptanceCommands, (command) => commandEvidence(task, command, delivered)),
+    claims: task.claims?.map((claim) => ({ text: claim.text, evidence: explained(claim.command, claimEvidence(task, claim, delivered)) })),
+    acceptance: task.acceptanceCommands.map((text) => ({ text, evidence: explained(text, commandEvidence(task, text, delivered)) })),
     commandRuns: commandRuns(task, delivered),
     untestedLines,
     extraChecks: [...regressionChecks(regression), ...combined],

@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import path from "node:path";
+import fs from "fs-extra";
 import { GitRunner, userGit } from "./workingTree";
 
 export interface Target {
@@ -96,7 +98,14 @@ export async function commitFiles(root: string, files: string[], message: string
   const git = userGit(root);
   // Read from stdin, because Windows limits the length of a command line. Literal: [id].ts is a name, not a pattern.
   const from = ["--pathspec-from-file=-", "--pathspec-file-nul"];
-  await git(["--literal-pathspecs", "add", "--all", ...from], files.join("\0"));
+  // After "git mv" or "git rm" the old name is neither on disk nor staged. "git add" refuses it, while the commit below takes it.
+  const staged = new Set((await git(["ls-files", "--cached", "-z"])).split("\0"));
+  const present = await Promise.all(files.map(async (file) =>
+    staged.has(file) || Boolean(await fs.lstat(path.join(root, file)).catch(() => undefined))));
+  const added = files.filter((_, index) => present[index]);
+  if (added.length) {
+    await git(["--literal-pathspecs", "add", "--all", ...from], added.join("\0"));
+  }
   // --only leaves out anything else that was already staged.
   await runGitInTerminal(root, ["--literal-pathspecs", "commit", "--quiet", "--only", "-m", message, ...from], files.join("\0"));
 }

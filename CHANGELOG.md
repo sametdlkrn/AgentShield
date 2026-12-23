@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `start` tries the acceptance commands once on the starting code, in a temporary copy, and names those that already fail. `--no-try` leaves this out. The report also says when a command failed before the task too, and no longer blames the agent first. The verdict stays `rejected`, because a failing command cannot show that the work is finished.
+- `report --approved` makes every original test file fail on purpose and checks that the test commands notice it. A command that still passes counts as missing evidence. Before, code or settings that hide failures could be accepted when a behavior was linked only with `--behavior-command`.
+- The report points at a new `conftest.py` or `__mocks__` file. A new `conftest.py`, `pytest.ini` or pytest plugin that git ignores is outside the task scope. If such a file already existed when an older version started the task, create the task again.
+- `finish` works after `git mv` and `git rm`. Before, it stopped with "pathspec did not match any files".
+
 ## 0.4.0
 
 - The report lists changed JavaScript and TypeScript lines that no acceptance command ran, down to the part of a line and the outcome of a condition. This does not affect the verdict. `report --approved` runs the acceptance commands once more for it, in a temporary copy. JSON output adds `answers.untestedLines`.

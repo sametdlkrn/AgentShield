@@ -4,10 +4,13 @@ import fs from "fs-extra";
 import pc from "picocolors";
 import { loadConfig } from "../config/config";
 import { approvalCode } from "../core/approval";
+import { evidenceStatus } from "../core/claims";
 import { ownFiles, TASKS_FILE } from "../core/ownFiles";
+import { lacksPackages } from "../core/packages";
 import { filterIgnoredChangedFiles } from "../core/risk";
+import { runOnStartingCode } from "../core/startingPoint";
 import { createTask } from "../core/tasks";
-import { AgentShieldConfig, AgentTask } from "../core/types";
+import { AgentShieldConfig, AgentTask, CommandEvidence } from "../core/types";
 import { countCommits, createBranch, currentBranch, fetchTarget, githubUrl } from "../git/branchWork";
 import { getGitChanges } from "../git/gitClient";
 import { userGit } from "../git/workingTree";
@@ -15,7 +18,7 @@ import { ask, askList, askRequired, canAsk, confirm } from "./ask";
 import { ContractOptions, readContract } from "./contractOptions";
 import { heading } from "./output";
 
-export type StartOptions = Omit<ContractOptions, "scope" | "files"> & { scope?: string; files?: string; from?: string };
+export type StartOptions = Omit<ContractOptions, "scope" | "files"> & { scope?: string; files?: string; from?: string; try?: boolean };
 
 /** How the user starts AgentShield. A project can set its own wrapper. */
 export const commandName = () => process.env.AGENTSHIELD_COMMAND || "agentshield";
@@ -66,6 +69,38 @@ export async function startTask(root: string, branch: string | undefined, option
   }
   console.log("");
   console.log(`When the agent is done, run: ${commandName()} finish${options.from ? ` --into ${options.from}` : ""}`);
+  if (options.try !== false) {
+    await tryCommands(root, task);
+  }
+}
+
+/** Tests that were broken before would later look like the agent's fault, so the user hears about them now. */
+async function tryCommands(root: string, task: AgentTask): Promise<void> {
+  if (!task.acceptanceCommands.length) {
+    return;
+  }
+  console.log("");
+  console.log("Trying the commands on the starting code, in a temporary copy. The task is ready, so you can stop this with Ctrl+C.");
+  let results: CommandEvidence[];
+  try {
+    results = await runOnStartingCode(root, task);
+  } catch (error) {
+    console.log(pc.yellow(`The commands could not be tried: ${error instanceof Error ? error.message : String(error)}`));
+    return;
+  }
+  const failing = results.flatMap((item, index) => (evidenceStatus(item) === "verified" ? [] : [`- ${index + 1}: ${item.command} (exit ${item.exitCode ?? "none"})`]));
+  if (!failing.length) {
+    console.log("Every command passes on the starting code.");
+    return;
+  }
+  console.log(pc.yellow("These commands fail before the agent has changed anything:"));
+  console.log(failing.join("\n"));
+  if (await lacksPackages(root)) {
+    console.log("This project's packages are not installed, which may be the only reason. Install them, for example with npm ci.");
+    return;
+  }
+  console.log("That is fine when making them pass is the goal of this task. Otherwise the report will not accept the finished work:");
+  console.log("repair these tests first, then start the task again. A command that needs .env or another file git ignores can also fail here.");
 }
 
 async function requireCleanFolder(root: string, config: AgentShieldConfig): Promise<void> {
