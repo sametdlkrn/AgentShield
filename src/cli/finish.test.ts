@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
 import { githubUrl } from "../git/branchWork";
 
 const answers: string[] = [];
@@ -72,9 +73,6 @@ beforeEach(async () => {
   root = path.join(folder, "project");
   await fs.mkdir(root);
   git("init", "-q", "-b", "main");
-  for (const [key, value] of [["user.name", "test"], ["user.email", "test@example.com"], ["commit.gpgsign", "false"], ["core.autocrlf", "false"]]) {
-    git("config", key, value);
-  }
   await write("src/a.js", "1\n");
   await write("verify.js", "process.exit(require('fs').readFileSync('src/a.js', 'utf8').includes('bad') ? 1 : 0);\n");
   git("add", "-A");

@@ -196,7 +196,8 @@ export async function checkChanges(
   const gitChanges = await getGitChanges(
     root,
     tasks.flatMap((task) => (task.status === "active" && task.baseCommit ? [task.baseCommit] : [])),
-    options.target
+    options.target,
+    { withText: false }
   );
   const active = tasks.filter((task) => task.status === "active");
   let allChanges = gitChanges.changedFiles;

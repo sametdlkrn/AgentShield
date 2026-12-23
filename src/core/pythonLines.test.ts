@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
 import { getGitChanges } from "../git/gitClient";
 import { runAcceptanceCommands } from "./claims";
 import { AgentTask } from "./types";
@@ -51,7 +52,6 @@ const test = (body: string) => `import unittest\nimport app\n\nclass Tests(unitt
 beforeEach(async () => {
   root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-python-lines-")));
   git("init", "-q");
-  git("config", "core.autocrlf", "false");
   await write(".gitignore", "__pycache__/\n");
   await write("app.py", "def price(n):\n    return n * 2\n");
   await write("tests/__init__.py", "");

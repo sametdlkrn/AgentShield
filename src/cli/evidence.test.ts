@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
 
 // These tests start many processes, which can be very slow on Windows. The limit only ends a test that hangs.
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
@@ -68,7 +69,6 @@ beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-evidence-"));
   clone = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-clone-"));
   git(root, "init", "-q");
-  git(root, "config", "core.autocrlf", "false");
   // package.json scores 50 on its own, which MEDIUM allows. A dependency has to fail for its own reason.
   await write("agentshield.config.json", JSON.stringify({ protectedPaths: [], ignorePaths: [], allowedRiskLevel: "CRITICAL" }));
   await write("package.json", manifest({ zod: "^4.0.0" }));

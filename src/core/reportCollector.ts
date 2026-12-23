@@ -136,7 +136,7 @@ async function measureChange(
   }
 
   try {
-    const changes = await getGitChanges(root, task.baseCommit);
+    const changes = await getGitChanges(root, task.baseCommit, undefined, { withText: false });
     if (changes.gitError) {
       return { reason: `Git failed: ${changes.gitError}` };
     }

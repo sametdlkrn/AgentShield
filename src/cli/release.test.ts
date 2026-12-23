@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
 import { EXAMPLE_CODE } from "../core/approval";
 import { VERSION } from "../utils/version";
 
@@ -53,9 +54,6 @@ beforeEach(async () => {
   vi.stubEnv("AGENTSHIELD_COMMAND", undefined);
   root = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-release-"));
   git("init", "-q", "-b", "main");
-  for (const [key, value] of [["user.name", "test"], ["user.email", "test@example.com"], ["commit.gpgsign", "false"], ["core.autocrlf", "false"]]) {
-    git("config", key, value);
-  }
   await fs.writeFile(path.join(root, ".gitignore"), "node_modules/\n");
   await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ dependencies: { left: "1.0.0" } }));
   await fs.writeFile(path.join(root, "a.js"), "1\n");

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- AgentShield starts git about a third less often: one command asks for the same facts once, and asks again after anything ran that could change them. This matters most on Windows, where starting a program is slow.
 - A change that no test notices, or that no test ran, now gives `insufficient_evidence`. Before, such work could be accepted. A change that could not be tried counts as missing evidence too. New option `--allow-untested "<file>: <reason>"` accepts a file without a test, for example when code was only tidied up. The report shows it under the verdict.
 - An accepted report says what was checked: the contract, your commands, and that a test notices each change.
 - The report is written for people who do not know AgentShield. It starts with the verdict in one sentence, the steps to take, and short answers with Yes, No or Not known. Points that do not change the verdict stand apart, and the evidence comes last. One cause gives one step.

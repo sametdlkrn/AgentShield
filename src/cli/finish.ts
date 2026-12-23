@@ -155,7 +155,7 @@ interface Delivery {
 
 async function deliver(root: string, config: AgentShieldConfig, { task, target, branch, options }: Delivery): Promise<number> {
   const uncommitted = async () => {
-    const changes = await getGitChanges(root);
+    const changes = await getGitChanges(root, null, undefined, { withText: false });
     if (changes.gitError) throw new Error(changes.gitError);
     return changes.changedFiles.map((file) => file.path);
   };

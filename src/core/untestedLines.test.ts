@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
 import { getGitChanges } from "../git/gitClient";
 import { runAcceptanceCommands } from "./claims";
 import { AgentTask } from "./types";
@@ -47,7 +48,6 @@ beforeEach(async () => {
   await fs.mkdir(path.join(directory, "tmp"));
   TEMPORARY.forEach((name) => vi.stubEnv(name, path.join(directory, "tmp")));
   git("init", "-q");
-  git("config", "core.autocrlf", "false");
   await write("src/price.js", "exports.price = (n) => {\n  return n * 2;\n};\nexports.idle = () => {\n  return 1;\n};\n");
   await write("src/screen.js", "exports.show = () => 1;\n");
   await write("tests/price.test.js", "const { price } = require('../src/price');\nif (price(2) !== 4) process.exit(1);\n");

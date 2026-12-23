@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
 import { checkRegression, RegressionReport } from "./regression";
 import { getGitChanges } from "../git/gitClient";
 import { runAcceptanceCommands } from "./claims";
@@ -67,7 +68,6 @@ beforeEach(async () => {
   before = await leftovers();
   root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-regression-")));
   git("init", "-q");
-  git("config", "core.autocrlf", "false");
   await write(".gitignore", "node_modules/\n");
   // An installed package, so that the copy only works when dependencies are linked in.
   await write("node_modules/tiny-test/index.js", `

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
 import fs from "fs-extra";
+import { forgetGitState } from "../git/memory";
 import type { UnrunPlace } from "./probes";
 import { PYTHON_LISTENER, PYTHON_READER } from "./pythonScripts";
 
@@ -21,7 +22,7 @@ export async function readWithPython<T>(executable: string, scratch: string, job
   const jobFile = path.join(scratch, "reader.json");
   await fs.writeFile(reader, PYTHON_READER);
   await fs.writeFile(jobFile, JSON.stringify(job));
-  return new Promise((resolve, reject) => {
+  return new Promise<T>((resolve, reject) => {
     // -I keeps files of the project from standing in for Python's own modules.
     execFile(executable, ["-I", "-X", "utf8", reader, jobFile], { cwd: scratch, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
       if (error) {
@@ -34,7 +35,7 @@ export async function readWithPython<T>(executable: string, scratch: string, job
         reject(problem);
       }
     });
-  });
+  }).finally(forgetGitState);
 }
 
 type Entry = ["test", string, number[]] | ["old", number[]] | ["blocked"] | ["ran" | "went", number, number[], string?];

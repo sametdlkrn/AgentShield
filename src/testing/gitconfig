@@ -1,0 +1,15 @@
+# Used by the tests in place of the settings of this computer, so that they run the same everywhere.
+[user]
+	name = test
+	email = test@example.com
+[commit]
+	gpgSign = false
+[core]
+	autocrlf = false
+# No sample hooks in each new repository, and no extra process after each commit.
+[init]
+	templateDir =
+[maintenance]
+	auto = false
+[gc]
+	auto = 0

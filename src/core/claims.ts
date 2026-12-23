@@ -2,6 +2,7 @@ import { ChildProcess, spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import fs from "fs-extra";
+import { forgetGitState } from "../git/memory";
 import { ClaimStatus, CommandEvidence, StatedReason, TaskClaim } from "./types";
 
 // "Not executable" and "not found": 126 and 127 in POSIX shells, 9009 from Windows batch files.
@@ -52,7 +53,9 @@ function stopCommand(child: ChildProcess): void {
 }
 
 function runCommand(root: string, command: string, output: CommandOutput, env: NodeJS.ProcessEnv, timeLimit?: number): Promise<number | null> {
-  return new Promise((resolve) => {
+  // The command may change the repository or its settings.
+  forgetGitState();
+  return new Promise<number | null>((resolve) => {
     // shell: true means cmd.exe on Windows and /bin/sh elsewhere.
     // Output goes straight to the terminal; it is not recorded because it may contain secrets.
     const child = spawn(command, {
@@ -66,7 +69,7 @@ function runCommand(root: string, command: string, output: CommandOutput, env: N
     const timer = timeLimit === undefined ? undefined : setTimeout(() => stopCommand(child), timeLimit);
     child.on("error", () => { clearTimeout(timer); resolve(null); });
     child.on("close", (code) => { clearTimeout(timer); resolve(code); });
-  });
+  }).finally(forgetGitState);
 }
 
 /**

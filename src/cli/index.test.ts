@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import fs from "fs-extra";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
 
 vi.mock("node:readline/promises", () => ({
   default: { createInterface: () => ({ question: async () => "yes", close: () => undefined }) }
@@ -54,7 +55,6 @@ async function cli(...args: string[]): Promise<{ output: string; exitCode: numbe
 
 async function initRepo(allowedRiskLevel = "MEDIUM"): Promise<void> {
   git("init", "-q");
-  git("config", "core.autocrlf", "false");
   await fs.writeJson(path.join(root, "agentshield.config.json"), { protectedPaths: [".env"], allowedRiskLevel });
   await write("src/ui/button.ts", "button\n");
   await write("src/other.ts", "original\n");

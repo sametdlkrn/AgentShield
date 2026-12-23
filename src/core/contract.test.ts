@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import fs from "fs-extra";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
 import { getGitChanges, revertToHead } from "../git/gitClient";
 import { checkChanges, failOnRiskExitCode } from "./risk";
 import { completeTask, createTask, listTasks, parseTasks, TASKS_FILE } from "./tasks";
@@ -47,10 +48,6 @@ function commitAll(message: string): string {
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-test-"));
   git("init", "-q");
-  git("config", "user.name", "test");
-  git("config", "user.email", "test@example.com");
-  git("config", "commit.gpgsign", "false");
-  git("config", "core.autocrlf", "false");
 });
 
 afterEach(async () => {

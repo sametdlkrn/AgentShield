@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
 import { completeTask } from "../core/tasks";
 
 // These tests start many processes, which can be very slow on Windows. The limit only ends a test that hangs.
@@ -62,7 +63,6 @@ const check = (...codes: string[]) => cli("check", "--fail-on-risk", ...codes.fl
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-approval-"));
   git("init", "-q");
-  git("config", "core.autocrlf", "false");
   await write("src/a.js", "1\n");
   await write("verify.js", "process.exit(1);\n");
   commit();

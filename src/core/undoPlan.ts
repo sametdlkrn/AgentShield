@@ -1,10 +1,9 @@
 import fs from "fs-extra";
 import path from "node:path";
-import { simpleGit } from "simple-git";
 import { CONFIG_FILE, defaultConfig, parseConfig } from "../config/config";
 import { resolveRef } from "../git/gitClient";
 import { mergeCommits } from "../git/merge";
-import { withHonestGit } from "../git/workingTree";
+import { gitLayout, withHonestGit } from "../git/workingTree";
 import { comparePackages, isPackageJson, OTHER_MANIFESTS, packageScripts } from "./dependencies";
 import { TASKS_FILE } from "./ownFiles";
 import { matchesAnyPath } from "./pathMatcher";
@@ -18,7 +17,7 @@ import { undoCommands, UndoPlan } from "./undoReport";
 import { describeCommit, describeTask, listSome, UndoOptions, UndoSteps } from "./undoSteps";
 
 export async function planUndo(root: string, options: UndoOptions): Promise<UndoPlan> {
-  const prefix = (await simpleGit(root).raw(["rev-parse", "--show-prefix"])).replace(/\r?\n$/, "");
+  const { prefix } = await gitLayout(root);
   return withHonestGit(root, async (git, _ordinary, topLevel) => {
     const trial = new UndoTrial(git, topLevel, prefix, options.from, await resolveRef(git, options.from));
     try {

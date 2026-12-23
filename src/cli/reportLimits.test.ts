@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
 
 // These tests start many processes, which can be very slow on Windows. The limit only ends a test that hangs.
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
@@ -69,7 +70,6 @@ const bad = good.replace("sum + price", "sum - price");
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-limits-"));
   git("init", "-q");
-  git("config", "core.autocrlf", "false");
   await write(".gitignore", ".env\n");
   await write(".env", "SECRET=1\n");
   await write("src/price.js", good.replace(" + 0;", ";"));

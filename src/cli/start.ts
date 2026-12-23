@@ -13,7 +13,7 @@ import { createTask } from "../core/tasks";
 import { AgentShieldConfig, AgentTask, CommandEvidence } from "../core/types";
 import { countCommits, createBranch, currentBranch, fetchTarget, githubUrl } from "../git/branchWork";
 import { getGitChanges } from "../git/gitClient";
-import { userGit } from "../git/workingTree";
+import { gitLayout, userGit } from "../git/workingTree";
 import { ask, askList, askRequired, canAsk, confirm } from "./ask";
 import { ContractOptions, readContract } from "./contractOptions";
 import { heading } from "./output";
@@ -104,7 +104,7 @@ async function tryCommands(root: string, task: AgentTask): Promise<void> {
 }
 
 async function requireCleanFolder(root: string, config: AgentShieldConfig): Promise<void> {
-  const changes = await getGitChanges(root);
+  const changes = await getGitChanges(root, null, undefined, { withText: false });
   if (changes.gitError) {
     throw new Error(changes.gitError);
   }
@@ -194,7 +194,7 @@ export function printCreatedTask(task: AgentTask): void {
 
 /** True when a workflow in this repository reads approval codes from the repository variable. */
 export async function usesApprovalVariable(root: string): Promise<boolean> {
-  const top = (await userGit(root)(["rev-parse", "--show-toplevel"]).catch(() => root)).trim();
+  const top = await gitLayout(root).then((layout) => layout.topLevel, () => root);
   const folder = path.join(top, ".github", "workflows");
   const files = (await fs.readdir(folder).catch(() => [] as string[])).filter((file) => /\.ya?ml$/.test(file));
   const contents = await Promise.all(files.map((file) => fs.readFile(path.join(folder, file), "utf8").catch(() => "")));
@@ -206,9 +206,12 @@ export async function usesApprovalVariable(root: string): Promise<boolean> {
  * computer could then do the same, and the code would protect nothing.
  */
 export async function printApprovalLine(root: string, code: string, replaces = false): Promise<boolean> {
+  if (!(await usesApprovalVariable(root))) {
+    return false;
+  }
   const branch = await currentBranch(root);
-  const repository = await githubUrl(root);
-  if (!branch || !repository || !(await usesApprovalVariable(root))) {
+  const repository = branch && await githubUrl(root);
+  if (!repository) {
     return false;
   }
   const line = `${branch} ${code}`;
