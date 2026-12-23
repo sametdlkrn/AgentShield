@@ -75,7 +75,7 @@ agentshield finish --no-push --claim "1: All tests pass"
 agentshield report --require-accepted --approved 7KQ2-9XWM-4T8C-P13N
 ```
 
-The report includes these lines. They are copied from a run of version 0.3.0 and shortened where you see `[...]`:
+The report includes these lines. They are copied from a run of version 0.4.0 and shortened where you see `[...]`:
 
 ```text
 **Verdict: REJECTED**

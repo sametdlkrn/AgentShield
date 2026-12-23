@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - The report lists changed JavaScript and TypeScript lines that no acceptance command ran, down to the part of a line and the outcome of a condition. This does not affect the verdict. `report --approved` runs the acceptance commands once more for it, in a temporary copy. JSON output adds `answers.untestedLines`.
 - New dependency: `@babel/parser`, to read the changed files.
