@@ -10,9 +10,13 @@ import { buildReport, CommandRun, DecisionReport, MeasuredChange, ReportEvidence
 import { checkRegression, commandDecision, regressionChecks, regressionDecisions } from "./regression";
 import { landedWorkChecks } from "./landedWork";
 import { withIgnoredFiles } from "./ignoredFiles";
+import { comparePackages } from "./installedPackages";
 import { lacksPackages } from "./packages";
 import { matchesAnyPath } from "./pathMatcher";
+import { compareImports } from "./pythonImports";
 import { isContractEdited, listTasks } from "./tasks";
+import { findTestChecks, testCheckReport } from "./testChecks";
+import { DEFAULT_MINUTES, findUnnoticedChanges } from "./unnoticedChanges";
 import { isCheckPassing, isRiskAllowed, levelFromScore, scoreChangedFiles } from "./risk";
 import { findUntestedLines } from "./untestedLines";
 import { AgentShieldConfig, AgentTask, ChangedFile, CheckResult, CommandEvidence, TaskClaim } from "./types";
@@ -284,7 +288,7 @@ export async function createReport(
   config: AgentShieldConfig,
   taskId: string | undefined,
   approval?: string,
-  options: { skipIgnoredFiles?: boolean; target?: string } = {}
+  options: { skipIgnoredFiles?: boolean; target?: string; tryMinutes?: number } = {}
 ): Promise<DecisionReport> {
   const recorded = await selectTask(root, config, taskId, approval);
   const record = recordEvidence(recorded, approval !== undefined);
@@ -306,7 +310,19 @@ export async function createReport(
     changedPaths,
     run
   });
-  const untestedLines = await findUntestedLines(root, task, { changedPaths, isUnchecked: (file) => isUnchecked({ path: file }, config), run });
+  const leftOut = (file: string) => isUnchecked({ path: file }, config);
+  const untestedLines = await findUntestedLines(root, task, { changedPaths, isUnchecked: leftOut, run });
+  const unnoticedChanges = run
+    ? await findUnnoticedChanges(root, task, {
+      changedPaths, isUnchecked: leftOut, untested: untestedLines.places, minutes: options.tryMinutes ?? DEFAULT_MINUTES
+    })
+    : undefined;
+  const checkedPaths = change?.files.map((file) => file.path) ?? [];
+  // After the runs, so that the packages are compared as the commands used them.
+  const packages = change ? await comparePackages(root, task, change.files, Boolean(options.skipIgnoredFiles)) : undefined;
+  // This starts the project's own Python, so it needs the same permission as the commands.
+  const imports = run ? await compareImports(root, task, checkedPaths, untestedLines.pythonTests) : { notCovered: [] };
+  const testChecks = testCheckReport(await findTestChecks(root, task, checkedPaths, leftOut), task);
   const combined = position && options.target !== undefined
     ? await landedWorkChecks(root, { ...task, baseCommit: recorded.baseCommit }, position, options.target, { changedPaths: changedPaths ?? [], run })
     : [];
@@ -367,7 +383,11 @@ export async function createReport(
     acceptance: task.acceptanceCommands.map((text) => ({ text, evidence: explained(text, commandEvidence(task, text, delivered)) })),
     commandRuns: commandRuns(task, delivered),
     untestedLines,
-    extraChecks: [...regressionChecks(regression, look), ...combined],
+    unnoticedChanges,
+    alsoNotCovered: [...(packages?.notCovered ?? []), ...imports.notCovered],
+    extraChecks: [
+      ...[packages?.check, imports.check].flatMap((check) => check ?? []), ...regressionChecks(regression, look), ...testChecks, ...combined
+    ],
     extraDecisions: [
       ...regressionDecisions(regression),
       ...[...allowedDependencyFiles].filter(isLockfile).map((file) =>

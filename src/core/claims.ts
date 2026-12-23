@@ -1,4 +1,7 @@
-import { spawn } from "node:child_process";
+import { ChildProcess, spawn } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
+import fs from "fs-extra";
 import { ClaimStatus, CommandEvidence, StatedReason, TaskClaim } from "./types";
 
 // "Not executable" and "not found": 126 and 127 in POSIX shells, 9009 from Windows batch files.
@@ -34,14 +37,54 @@ export function evaluateClaims(claims: string[], evidence: CommandEvidence[]): T
 
 type CommandOutput = "inherit" | "stderr" | "ignore";
 
-function runCommand(root: string, command: string, output: CommandOutput, env: NodeJS.ProcessEnv): Promise<number | null> {
+/** Ends a command together with everything it started. */
+function stopCommand(child: ChildProcess): void {
+  if (child.pid === undefined) return;
+  if (process.platform === "win32") {
+    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => child.kill());
+    return;
+  }
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL");
+  }
+}
+
+function runCommand(root: string, command: string, output: CommandOutput, env: NodeJS.ProcessEnv, timeLimit?: number): Promise<number | null> {
   return new Promise((resolve) => {
     // shell: true means cmd.exe on Windows and /bin/sh elsewhere.
     // Output goes straight to the terminal; it is not recorded because it may contain secrets.
-    const child = spawn(command, { cwd: root, env, shell: true, stdio: ["ignore", output === "stderr" ? 2 : output, output === "ignore" ? "ignore" : "inherit"] });
-    child.on("error", () => resolve(null));
-    child.on("close", (code) => resolve(code));
+    const child = spawn(command, {
+      cwd: root,
+      env,
+      shell: true,
+      // A group of its own, so that it can be stopped as a whole. Without a limit, Ctrl+C has to reach it as usual.
+      detached: timeLimit !== undefined && process.platform !== "win32",
+      stdio: ["ignore", output === "stderr" ? 2 : output, output === "ignore" ? "ignore" : "inherit"]
+    });
+    const timer = timeLimit === undefined ? undefined : setTimeout(() => stopCommand(child), timeLimit);
+    child.on("error", () => { clearTimeout(timer); resolve(null); });
+    child.on("close", (code) => { clearTimeout(timer); resolve(code); });
   });
+}
+
+/**
+ * Runs `action` with settings that make Python compile the source it finds. Otherwise it may load an older compiled
+ * version from __pycache__, which git ignores, and the commands would judge code that is not in the project.
+ */
+export async function withFreshPython<T>(env: NodeJS.ProcessEnv, action: (env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
+  const cache = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-py-"));
+  try {
+    return await action({ ...env, PYTHONPYCACHEPREFIX: cache });
+  } finally {
+    await fs.rm(cache, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+}
+
+/** Runs one command and returns its exit code, or null when it did not end by itself within `timeLimit` milliseconds. */
+export function runWithin(root: string, command: string, env: NodeJS.ProcessEnv, timeLimit: number): Promise<number | null> {
+  return runCommand(root, command, "ignore", env, timeLimit);
 }
 
 /**
@@ -58,13 +101,15 @@ export async function runAcceptanceCommands(
 ): Promise<CommandEvidence[]> {
   const evidence: CommandEvidence[] = [];
   let before = commands.length ? await readContent() : undefined;
-  for (const command of commands) {
-    const exitCode = await runCommand(root, command, output, env);
-    const ranAt = new Date().toISOString();
-    const after = await readContent();
-    evidence.push({ command, exitCode, ranAt, ...(after && after === before ? { contentDigest: after } : {}) });
-    before = after;
-  }
+  await withFreshPython(env, async (pythonEnv) => {
+    for (const command of commands) {
+      const exitCode = await runCommand(root, command, output, pythonEnv);
+      const ranAt = new Date().toISOString();
+      const after = await readContent();
+      evidence.push({ command, exitCode, ranAt, ...(after && after === before ? { contentDigest: after } : {}) });
+      before = after;
+    }
+  });
   return evidence;
 }
 

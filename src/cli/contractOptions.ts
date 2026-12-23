@@ -16,6 +16,7 @@ export interface ContractOptions {
   behaviorTest: string[];
   behaviorCommand: string[];
   allowDependency: string[];
+  allowTestCheck: string[];
 }
 
 /** Adds the options that describe a task contract. Without `required`, the command itself asks for what is missing. */
@@ -32,6 +33,7 @@ export function contractOptions(command: Command, required: boolean): Command {
     .option("--behavior-test <link>", "Test files for a behavior, e.g. \"1: src/auth/**/*.test.ts\" for the first --preserve (repeatable)", collect, [])
     .option("--behavior-command <link>", "Acceptance command that tests a behavior, e.g. \"1: 2\" for the first --preserve and second --accept (repeatable)", collect, [])
     .option("--allow-dependency <dependency>", "Dependency the agent may add, with the reason, e.g. \"zod: validates the form\" (repeatable)", collect, [])
+    .option("--allow-test-check <file>", "File whose changed code may look at whether a test is running, with the reason, e.g. \"src/log.ts: no logging in tests\" (repeatable)", collect, [])
     .option("--summary <summary>", "Task summary", "");
 }
 
@@ -69,6 +71,10 @@ export function readContract(options: ContractOptions): CreateTaskInput {
   const clean = (values: string[]) => values.map((value) => value.replace(/\s+/g, " ").trim()).filter(Boolean);
   const behaviors = clean(options.preserve);
   const commands = options.accept.map((value) => value.trim()).filter(Boolean);
+  const named = (values: string[], option: string) => values.map((value) => {
+    const { subject, text } = requireReason(value, option);
+    return { name: subject, reason: text };
+  });
   return {
     agentName: options.agent,
     scope: options.scope,
@@ -77,9 +83,7 @@ export function readContract(options: ContractOptions): CreateTaskInput {
     protectedBehaviors: behaviors,
     acceptanceCommands: commands,
     behaviorTests: linkBehaviorTests(behaviors, commands, options.behaviorTest, options.behaviorCommand),
-    allowedDependencies: options.allowDependency.map((value) => {
-      const { subject, text } = requireReason(value, "--allow-dependency");
-      return { name: subject, reason: text };
-    })
+    allowedDependencies: named(options.allowDependency, "--allow-dependency"),
+    allowedTestChecks: named(options.allowTestCheck, "--allow-test-check").map((item) => ({ ...item, name: item.name.replace(/\\/g, "/").replace(/^\.\//, "") }))
   };
 }

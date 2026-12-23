@@ -1,11 +1,13 @@
 import os from "node:os";
 import path from "node:path";
 import fs from "fs-extra";
-import { GitRunner, withHonestGit } from "../git/workingTree";
+import { changedLines, projectAtCommit } from "../git/lineChanges";
+import { withHonestGit } from "../git/workingTree";
 import { evidenceStatus, runAcceptanceCommands } from "./claims";
 import { copyCommit, replaceInCopy } from "./originalTests";
 import { probeFile, ProbedFile, UnrunPlace } from "./probes";
-import { isPackageManifest, isTestFile, isTestRelated } from "./testFiles";
+import { PythonFile, PythonLines, PythonTests } from "./pythonLines";
+import { isTestFile, isTestRelated } from "./testFiles";
 import type { AgentTask } from "./types";
 
 export interface UntestedPlace extends UnrunPlace {
@@ -19,11 +21,20 @@ export interface UntestedLines {
   /** Changed code files that were left out, with the reason. */
   unmeasured: { file: string; reason: string }[];
   notes: string[];
+  /** Set when Python tests ran. */
+  pythonTests?: PythonTests;
 }
 
+const PYTHON = /\.py$/i;
 const SCRIPT = /\.[cm]?[jt]sx?$/i;
 const DECLARATIONS = /\.d\.([\w-]+\.)?[cm]?ts$/i;
 const OTHER_CODE = /\.(py|go|rs|rb|php|java|kt|kts|scala|groovy|cs|fs|vb|swift|dart|exs?|c|cc|cpp|h|hpp|m|mm|lua|sh|ps1|sql|vue|svelte|astro)$/i;
+
+/** Whether `target` lies in the copy. Its top folder can be further up than the project's own folder in it. */
+function isInside(copyRoot: string, target: string, prefix: string): boolean {
+  const relative = path.relative(path.resolve(copyRoot, ...prefix.split("/").filter(Boolean).map(() => "..")), target);
+  return !relative.startsWith("..") && !path.isAbsolute(relative);
+}
 
 const unmeasured = (note: string): UntestedLines => ({ measured: false, places: [], unmeasured: [], notes: [note] });
 
@@ -36,20 +47,10 @@ const report = (record: string, place: string) =>
   `try{if(process.__agentshieldRan)process.__agentshieldRan(${place});`
   + `else process.getBuiltinModule("fs").appendFileSync(${JSON.stringify(record)},${place}+"\\n")}catch(e){}`;
 
-/** Line numbers in the present file that differ from the starting commit. */
-async function changedLines(git: GitRunner, base: string, repositoryPath: string, source: string, existed: boolean): Promise<Set<number>> {
-  if (!existed) {
-    return new Set(source.split("\n").map((_, index) => index + 1));
-  }
-  const diff = await git(["--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color", "--text", "-U0", base, "--", repositoryPath]);
-  return new Set([...diff.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)].flatMap(([, start, count]) =>
-    Array.from({ length: Number(count ?? 1) }, (_, index) => Number(start) + index)));
-}
-
 /**
  * Finds changed lines that no acceptance command ran. The commands run once more in a temporary copy of the present
- * code, in which every changed place reports that it was reached. A line that ran may still be tested badly, so this
- * only ever points at gaps and never proves anything.
+ * code. There every changed place in a script reports that it was reached, and Python reports what it runs. A line that
+ * ran may still be tested badly, so this only ever points at gaps and never proves anything.
  */
 export async function findUntestedLines(root: string, task: AgentTask, options: {
   /** Files that differ from the starting commit, relative to the project. Undefined when they could not be measured. */
@@ -71,8 +72,10 @@ export async function findUntestedLines(root: string, task: AgentTask, options: 
     }
   }
   const scripts = present.filter((file) => SCRIPT.test(file));
-  const skipped = present.filter((file) => !SCRIPT.test(file)).map((file) => ({ file, reason: "Only JavaScript and TypeScript can be measured" }));
-  if (!scripts.length) {
+  const pythons = present.filter((file) => PYTHON.test(file));
+  const skipped = present.filter((file) => !SCRIPT.test(file) && !PYTHON.test(file))
+    .map((file) => ({ file, reason: "Only JavaScript, TypeScript and Python can be measured" }));
+  if (!scripts.length && !pythons.length) {
     return { measured: !skipped.length, places: [], unmeasured: skipped, notes: skipped.length ? [] : ["No program code changed."] };
   }
   if (!options.run) {
@@ -91,20 +94,26 @@ export async function findUntestedLines(root: string, task: AgentTask, options: 
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-lines-"));
   try {
     return await withHonestGit(root, async (git, _ordinary, topLevel) => {
-      const relative = path.relative(await fs.realpath.native(topLevel), await fs.realpath.native(root)).split(path.sep).join("/");
-      const prefix = relative ? `${relative}/` : "";
-      const repositoryFiles = (await git(["ls-tree", "-r", "-z", "--name-only", base])).split("\0").filter(Boolean);
+      const { prefix, repositoryFiles, packageFolders } = await projectAtCommit(git, topLevel, root, base);
       const baseFiles = new Set(repositoryFiles);
       const record = path.join(scratch, "ran.txt").split(path.sep).join("/");
       const hook = path.join(scratch, "listener.cjs").split(path.sep).join("/");
       await fs.writeFile(record, "");
       await fs.writeFile(hook, listener(record));
 
+      const changedIn = (file: string, source: string) => {
+        const repositoryPath = path.posix.normalize(`${prefix}${file}`);
+        return changedLines(git, base, repositoryPath, source, baseFiles.has(repositoryPath));
+      };
+      const pythonFiles: PythonFile[] = [];
+      for (const file of pythons) {
+        const lines = [...await changedIn(file, await fs.readFile(path.join(root, file), "utf8"))];
+        if (lines.length) pythonFiles.push({ file, lines });
+      }
       const probed: { file: string; index: number; probes: ProbedFile }[] = [];
       for (const [index, file] of scripts.entries()) {
         const source = await fs.readFile(path.join(root, file), "utf8");
-        const repositoryPath = path.posix.normalize(`${prefix}${file}`);
-        const lines = await changedLines(git, base, repositoryPath, source, baseFiles.has(repositoryPath));
+        const lines = await changedIn(file, source);
         try {
           const name = `__agentshieldRan${index}`;
           const once = `var s=${name}.seen||(${name}.seen={});if(s[n])return;s[n]=1;`;
@@ -114,11 +123,10 @@ export async function findUntestedLines(root: string, task: AgentTask, options: 
           skipped.push({ file, reason: "AgentShield could not read its syntax" });
         }
       }
-      if (!probed.length) {
+      if (!probed.length && !pythonFiles.length) {
         return { measured: !skipped.length, places: [], unmeasured: skipped, notes: skipped.length ? [] : ["No changed line holds code that runs."] };
       }
 
-      const packageFolders = repositoryFiles.filter(isPackageManifest).map((file) => path.posix.dirname(file));
       const copy = await copyCommit(git, topLevel, prefix, base, changedPaths, packageFolders);
       try {
         for (const { file, probes } of probed) {
@@ -126,36 +134,58 @@ export async function findUntestedLines(root: string, task: AgentTask, options: 
         }
         // Shows that code run by the tests can be seen at all. Without it, silence would look like untested lines.
         const projectFiles = repositoryFiles.filter((file) => file.startsWith(prefix)).map((file) => file.slice(prefix.length));
+        const tests: string[] = [];
         for (const file of new Set([...projectFiles, ...changedPaths])) {
           const target = path.join(copy.root, file);
-          if (isTestFile(file) && SCRIPT.test(file) && (await fs.lstat(target).catch(() => undefined))?.isFile()) {
+          if (!isTestFile(file) || !(await fs.lstat(target).catch(() => undefined))?.isFile()) continue;
+          tests.push(file);
+          if (SCRIPT.test(file) && probed.length) {
             await fs.appendFile(target, `\n// @ts-ignore\n;(function(){${report(record, "\"test\"")}})();\n`);
           }
         }
 
         process.stderr.write("AgentShield: Checking which changed lines the acceptance commands run.\n");
         const nodeOptions = [process.env.NODE_OPTIONS, `--require "${hook}"`].filter(Boolean).join(" ");
-        const results = await runAcceptanceCommands(copy.root, commands, "stderr", undefined, { ...process.env, NODE_OPTIONS: nodeOptions });
-        const seen = (await fs.readFile(record, "utf8")).split("\n").filter(Boolean);
+        const env = probed.length ? { ...process.env, NODE_OPTIONS: nodeOptions } : process.env;
+        const python = pythonFiles.length ? new PythonLines(scratch, copy.root, pythonFiles) : undefined;
+        const results = await runAcceptanceCommands(
+          copy.root, commands, "stderr", undefined, python ? await python.prepare(tests.filter((file) => PYTHON.test(file)), env) : env
+        );
         const failed = results.filter((item) => passing.includes(item.command) && evidenceStatus(item) !== "verified").map((item) => `"${item.command}"`);
-        if (!seen.length) {
-          return {
-            ...unmeasured(failed.length
+        const notes: string[] = [];
+        const places: UntestedPlace[] = [];
+        let measured = false;
+        if (probed.length) {
+          const seen = (await fs.readFile(record, "utf8")).split("\n").filter(Boolean);
+          measured = seen.length > 0;
+          if (measured) {
+            places.push(...probed.flatMap(({ file, index, probes }) => {
+              const hits = new Set(seen.filter((item) => item.startsWith(`${index}:`)).map((item) => Number(item.split(":")[1])));
+              return probes.unrun(hits).map((place): UntestedPlace => ({ file, ...place }));
+            }));
+          } else {
+            notes.push(failed.length
               ? `Not measured, because ${failed.join(", ")} did not pass in the temporary copy.`
-              : "Not measured, because AgentShield could not see any test run. Tests in a browser or outside Node.js are not visible to it."),
-            unmeasured: skipped
-          };
+              : "Not measured, because AgentShield could not see any test run. Tests in a browser or outside Node.js are not visible to it.");
+          }
         }
-        const places = probed.flatMap(({ file, index, probes }) => {
-          const hits = new Set(seen.filter((item) => item.startsWith(`${index}:`)).map((item) => Number(item.split(":")[1])));
-          return probes.unrun(hits).map((place): UntestedPlace => ({ file, ...place }));
-        });
-        return {
-          measured: true,
-          places,
-          unmeasured: skipped,
-          notes: failed.length ? [`${failed.join(", ")} passed in the project but not in the temporary copy. Lines that only it runs may be listed here by mistake.`] : []
-        };
+        const { result, tests: pythonTests } = await python?.read() ?? {};
+        // The copy is gone soon. The same Python is found from the project.
+        const executable = pythonTests && isInside(copy.root, pythonTests.executable, prefix)
+          ? path.join(root, path.relative(copy.root, pythonTests.executable))
+          : pythonTests?.executable;
+        if (typeof result === "string") {
+          skipped.push(...pythonFiles.map(({ file }) => ({ file, reason: result })));
+        }
+        for (const { file, places: unrun, error } of Array.isArray(result) ? result : []) {
+          if (error) skipped.push({ file, reason: "AgentShield could not read its syntax" });
+          else measured = true;
+          places.push(...unrun.map((place): UntestedPlace => ({ file, ...place })));
+        }
+        if (measured && failed.length) {
+          notes.push(`${failed.join(", ")} passed in the project but not in the temporary copy. Lines that only it runs may be listed here by mistake.`);
+        }
+        return { measured, places, unmeasured: skipped, notes, ...(executable ? { pythonTests: { executable } } : {}) };
       } finally {
         await copy.remove();
       }

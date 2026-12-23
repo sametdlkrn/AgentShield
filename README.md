@@ -132,7 +132,7 @@ You can give every part in the command, as in the example above. `start` asks on
 **What it cannot do**
 
 - It does not block the agent while it works. It shows afterwards what happened.
-- It is only as good as your tests. The report lists [changed lines that no test ran](#changed-lines-that-no-test-ran), but what your tests do not check is not noticed. `ACCEPTED` does not prove that the code is free of errors.
+- It is only as good as your tests. The report lists [changed lines that no test ran](#changed-lines-that-no-test-ran) and [changes that no test notices](#changes-that-no-test-notices), but it cannot know what a test should have asked. `ACCEPTED` does not prove that the code is free of errors.
 - It does not judge what a claim says. "Verified" means that the linked command passed. "All tests pass" can be measured that way. "The payment system is secure" cannot, whatever the exit code is.
 - A report on your computer and one on GitHub [do not cover the same](#local-report-and-github-report).
 - Your commands run code the agent may have written, with your permissions. AgentShield is not a sandbox.
@@ -194,6 +194,7 @@ Optional parts of the contract:
 - `--allow-dependency "zod: validates the form"` lets the agent add that dependency. The reason is required. Any other added dependency fails `check`.
 - `--behavior-test "1: src/auth/**/*.test.ts"` records which tests cover the first `--preserve` behavior.
 - `--behavior-command "1: 2"` links the first behavior to the second `--accept` command. The behavior then counts as preserved when that command passes with the original tests, without a claim from the agent.
+- `--allow-test-check "src/log.ts: no logging in tests"` lets the changed code in that file [look at whether a test is running](#code-that-looks-for-a-test). The reason is required.
 - `--replaces <approval code>` changes a contract you approved earlier, for example to allow one more file. Repeat the other options. The new task keeps the old starting point, so everything done since then is still measured. Use only the new code afterwards.
 
 The task records the current commit. `agentshield check` then measures everything changed since that commit, including changes the agent has already committed. With several active tasks it measures from their common ancestor. `--files` is required; pass `"**"` to allow every file on purpose.
@@ -233,6 +234,22 @@ Git keeps no version of an ignored file such as `.env`, so a change to it appear
 - Those fingerprints exist only in the clone where you created the task. Elsewhere, for example in CI, the check stops with exit code `1` unless you pass `--skip-ignored-files`. The result then says that these files were not checked.
 - The comparison shows that a file changed, not what changed in it, and not that it was read.
 
+### Installed packages
+
+Git ignores `node_modules` and `.venv`, but your commands run with what is in them. A compiler or test tool changed there can report success for wrong code. `start` and `task create` therefore record what each installed package contains, and `report` compares it.
+
+| What the report finds | Result |
+| --- | --- |
+| The packages are the same | Passed |
+| A package changed, came or went, and no dependency file changed with it | `INSUFFICIENT EVIDENCE`. Install the packages again, for example with `npm ci`, and run the report again. |
+| New packages or versions, together with a changed `package.json`, lockfile or `requirements.txt` | Does not count. The report names them under the verdict, because nobody looked inside them. |
+
+If you expect a change, for example because a command generates code there, name the folder in `--files`: `"node_modules/.prisma/**"`. A pattern such as `**` does not allow it.
+
+- The record is stored under `.git/agentshield`. With `--skip-ignored-files`, as on GitHub, nothing is compared, because the packages are installed fresh there.
+- Every `node_modules` folder and Python environment inside the repository is read. Caches such as `node_modules/.cache` and compiled Python files are left out. Packages that Python finds outside the project are not compared.
+- Python always compiles the source again when AgentShield runs a command, so an older compiled file in `__pycache__` cannot stand in for it.
+
 ### Approval codes
 
 `task create` prints a code such as `7KQ2-9XWM-4T8C-P13N`. Keep it where the agent cannot change it, for example in a note on your phone, and run the check yourself:
@@ -262,7 +279,7 @@ What the code does not cover:
 
 ## Decision report
 
-The report opens with the answers to six questions: what you need to decide, which conditions are met, which files went beyond the contract and why, which of the agent's claims have a passing command, which tests ran on the delivered code, and which changed lines no test ran. The evidence follows below. In JSON the answers are under `answers`.
+The report opens with the answers to seven questions: what you need to decide, which conditions are met, which files went beyond the contract and why, which of the agent's claims have a passing command, which tests ran on the delivered code, which changed lines no test ran, and which changes no test notices. The evidence follows below. In JSON the answers are under `answers`.
 
 Directly under the verdict, the report lists what the verdict does not cover: skipped or unchecked files, changed code that no test ran, a behavior that rests only on your choice of command, and the text of the agent's claims. In JSON this list is `notCovered`. It does not change the verdict.
 
@@ -285,6 +302,8 @@ A result counts only for the exact code it ran on. Each run is stored with a dig
 
 An added dependency is rejected when nobody gave a reason. With only the agent's reason the verdict is `insufficient_evidence`, because the decision is yours. It passes when the contract allows it with `--allow-dependency`. AgentShield compares the entries of `package.json`, including overrides and a known name that now points to another source. For other manifests it recognises, such as `requirements.txt` or `Cargo.toml`, it reports every change under the file's path. An allowed dependency from the registry adds no risk when `package.json` has no other change. AgentShield does not inspect lockfiles, so review a change to one yourself.
 
+A Python package can also be used without being listed anywhere, because it happens to be installed. The program then stops at the import in a clean installation. When changed Python code imports a package for the first time and neither a dependency file nor a listed package brings it, the verdict is `insufficient_evidence`. Read are `requirements*.txt`, `pyproject.toml`, `Pipfile`, `setup.py`, `setup.cfg`, conda's `environment.yml` and Dockerfiles. An import inside `try ... except ImportError` does not count. A package listed only for development counts as listed. This needs Python 3.10 or newer.
+
 `--out` writes `<taskId>.json` and `<taskId>.md`. Choose a folder outside the project, or the reports count as changed files. `--require-accepted` exits with `0` for accepted, `2` for rejected, and `1` for insufficient evidence. A code that matches no record exits with `2` and prints no report.
 
 ### Local report and GitHub report
@@ -294,7 +313,7 @@ An added dependency is rejected when nobody gave a reason. With only the agent's
 | | On your computer | On GitHub, or in another clone |
 | --- | --- | --- |
 | Protected files that git ignores, such as `.env` | Compared with the start of the task | Not checked, because of `--skip-ignored-files`. The report says so under the verdict. |
-| Installed packages, such as `node_modules` | Used as they are. A change inside them is not noticed. | Installed again from the lockfile |
+| Installed packages, such as `node_modules` | [Compared](#installed-packages) with the start of the task | Installed again from the lockfile, not compared |
 | AgentShield itself | An agent under your account could change it | Comes from the default branch |
 
 ### Existing behavior
@@ -329,12 +348,17 @@ Limits:
 - Tests that need `.env`, the `.git` folder, a submodule or another file that git ignores may not run in the copy. They count as missing evidence, not as passed.
 - Moving code that an original test imports makes that test fail.
 - Tests that were already failing cannot show anything. `start` tries the commands on the starting code and names those that fail, so that you can repair them first.
-- Code that behaves differently only while tests run is not noticed. Neither is a Python package that is installed but missing from `requirements.txt`.
-- The acceptance commands run up to four times in all, plus one to four short runs with failing tests or broken code, plus once or twice for each linked test file, and once more for the untested lines below.
+- The acceptance commands run up to four times in all, plus one to four short runs with failing tests or broken code, plus once or twice for each linked test file, and once more for the untested lines below. Then come up to three minutes for the [changes that no test notices](#changes-that-no-test-notices).
+
+### Code that looks for a test
+
+Code can behave correctly only while a test runs, for example behind `if "pytest" in sys.modules` or `process.env.NODE_ENV === "test"`. Passing tests then say nothing about real use. When changed code outside the test files looks for such a sign, the report names the line and the verdict is `insufficient_evidence`. If you agree with it, allow it with `--allow-test-check`.
+
+AgentShield knows the usual signs of pytest, unittest, Vitest, Jest and Node's test runner, and variables such as `TESTING`. A hidden way, or a check such as `typeof window`, is not recognized. The part that no test reached is then still in the next list.
 
 ### Changed lines that no test ran
 
-A test can pass because it never reaches the changed code. With `--approved`, `report` runs the acceptance commands once more in a temporary copy. In that copy every changed place in a JavaScript or TypeScript file reports that it was reached. The report then lists the rest:
+A test can pass because it never reaches the changed code. With `--approved`, `report` runs the acceptance commands once more in a temporary copy. In that copy every changed place in a JavaScript, TypeScript or Python file reports that it was reached. The report then lists the rest:
 
 | File | Line | Did not run |
 | --- | --- | --- |
@@ -346,9 +370,24 @@ A test can pass because it never reaches the changed code. With `--approved`, `r
 Limits:
 
 - A line that ran can still be wrong. If a test runs it but does not check its result, it is not listed.
-- Only code that runs in Node.js is seen. Code that your tests run in a real browser is listed although it ran.
+- Only code that runs in Node.js or Python is seen. Code that your tests run in a real browser is listed although it ran.
+- Python needs version 3.11 or newer. On 3.11 it cannot be measured while a coverage tool runs. A command that sets `PYTHONPATH` itself, or `tox`, can keep AgentShield from seeing the tests. The report says so.
 - Test files are left out. Changed code in other languages is named as not measured.
 - When the commands do not work in the copy, the report says that it could not measure, instead of listing lines.
+
+### Changes that no test notices
+
+A test can run a line without checking its result. With `--approved`, `report` therefore puts the old code back in a temporary copy, one change at a time, and runs the acceptance commands. When they all still pass, no test can tell the old behavior from the new one:
+
+| File | Line | Before | Now |
+| --- | --- | --- | --- |
+| src/risk.ts | 40 | if (score > 60) return "HIGH"; | if (score > 80) return "HIGH"; |
+
+Look at such a line yourself, or ask for a test. In a pure refactoring the list is long and that is fine, because nothing was supposed to change. It does not affect the verdict, and it works for every programming language.
+
+- It stops after three minutes and says how many changes were not tried. `--try-minutes 10` allows more, `--try-minutes 0` leaves it out.
+- Changes up to two lines apart are put back together. New files have no old version, so only the list above covers them.
+- A change that is not listed was noticed by some test. That does not show that it is right. For a mistake that no test asks about, in code that a test does notice, you still have to read the change.
 
 ## Several agents at once
 

@@ -128,7 +128,7 @@ describe("findUntestedLines", () => {
     await write("dist/out.js", "idle();\n");
     const result = await find();
     expect(result.places).toEqual([]);
-    expect(result.unmeasured.map((item) => item.file)).toEqual(["src/tool.py", "src/broken.js"]);
+    expect(result.unmeasured.map((item) => item.file)).toEqual(["src/broken.js", "src/tool.py"]);
     expect(result.measured).toBe(false);
   });
 });

@@ -106,6 +106,10 @@ export interface AgentTask {
   contractDigest: string | null;
   /** Digest of the snapshot of protected files that git ignores, or "none". Absent in older records. */
   ignoredFilesDigest?: string;
+  /** Digest of the record of installed packages, or "none". Absent in older records. */
+  packagesDigest?: string;
+  /** Files whose changed code may look at whether a test is running. Absent when there are none. */
+  allowedTestChecks?: AllowedDependency[];
   /** Dependencies the user allows the agent to add. Absent when there are none. */
   allowedDependencies?: AllowedDependency[];
   /** Tests linked to protected behaviors. Absent when there are none. */

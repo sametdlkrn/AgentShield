@@ -586,4 +586,51 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/core/reportCollector.ts
   - src/core/reportIgnored.test.ts
 
+### TASK-20261223171006
+- Agent: agent
+- Status: completed
+- Scope: Close four gaps the report missed
+- Summary: 
+- Base Commit: 1170d48e8970c20bad433e7c85a9f79e10cdec14
+- Contract Digest: sha256:b6ce6f2b04fd8247959a5d7ed6e466d3353ed46ee1d7a52a0bb1c8617999e7cd
+- Ignored Files Digest: none
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands keep working
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-23T17:10:51.804Z on sha256:deec498ab541d58a3c8a97306ceb6618f39a45f4a0b92a671e0628bd9311d70e: npm run build
+  - 2: exit 0 at 2026-12-23T17:29:43.565Z on sha256:deec498ab541d58a3c8a97306ceb6618f39a45f4a0b92a671e0628bd9311d70e: npm test
+- Allowed Files:
+  - CHANGELOG.md
+  - README.md
+  - src/cli/contractOptions.ts
+  - src/cli/index.ts
+  - src/cli/missedCases.test.ts
+  - src/core/approval.ts
+  - src/core/claims.ts
+  - src/core/installedPackages.ts
+  - src/core/pythonImports.ts
+  - src/core/pythonLines.ts
+  - src/core/pythonLines.test.ts
+  - src/core/pythonScripts.ts
+  - src/core/regression.ts
+  - src/core/report.ts
+  - src/core/reportCollector.ts
+  - src/core/tasks.ts
+  - src/core/testChecks.ts
+  - src/core/testFiles.ts
+  - src/core/types.ts
+  - src/core/unnoticedChanges.ts
+  - src/core/unnoticedChanges.test.ts
+  - src/core/untestedLines.ts
+  - src/core/untestedLines.test.ts
+  - src/git/lineChanges.ts
+
 <!-- AGENTSHIELD_TASKS_END -->

@@ -3,7 +3,7 @@ import path from "node:path";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import fs from "fs-extra";
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 import pc from "picocolors";
 import { simpleGit } from "simple-git";
 import { loadConfig, writeDefaultConfig } from "../config/config";
@@ -18,6 +18,7 @@ import { ApprovalError, createReport } from "../core/reportCollector";
 import { checkChanges, failOnRiskExitCode, isCheckPassing, isVerified } from "../core/risk";
 import { resolveTaskConflict } from "../core/taskMerge";
 import { detectTaskOverlaps, ensureTasksFile, createTask, listTasks, verifyAndCompleteTask } from "../core/tasks";
+import { DEFAULT_MINUTES } from "../core/unnoticedChanges";
 import { planUndo } from "../core/undoPlan";
 import { renderUndoPlan, undoExitCode } from "../core/undoReport";
 import { getGitChanges, revertToHead } from "../git/gitClient";
@@ -41,6 +42,14 @@ import {
   riskLine,
   heading
 } from "./output";
+
+function readMinutes(value: string): number {
+  const minutes = Number(value);
+  if (!value.trim() || !(minutes >= 0 && minutes <= 1440)) {
+    throw new InvalidArgumentError("Give a number of minutes, for example 5.");
+  }
+  return minutes;
+}
 
 async function run(action: () => Promise<void>): Promise<void> {
   try {
@@ -412,6 +421,7 @@ program
   .option("--approved <code>", "Approval code from task create; runs the acceptance commands again and is needed for an accepted verdict")
   .option("--skip-ignored-files", "Do not check protected files that git ignores, such as .env; for a clone other than the one the task was created in")
   .option("--target <ref>", `${TARGET_OPTION}, and tasks merged there in the meantime are checked again`)
+  .option("--try-minutes <minutes>", "How long to try whether a test notices each change; 0 leaves this out", readMinutes, DEFAULT_MINUTES)
   .option("--require-accepted", "Exit with code 2 when the verdict is rejected, 1 when evidence is insufficient")
   .description("Build the decision report for one task")
   .action((taskId, options) => run(async () => {

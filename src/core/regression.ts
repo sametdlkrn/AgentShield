@@ -7,7 +7,7 @@ import { matchesAnyPath } from "./pathMatcher";
 import { findTestChanges, TestFileVersions, TestFinding } from "./testChanges";
 import { parseTestCases } from "./testCases";
 import { commandWords, runsTestFiles } from "./testCommands";
-import { isPackageManifest, isTestConfig, isTestFile, isTestRelated, restoreTestSettings } from "./testFiles";
+import { CODE_FILE, isPackageManifest, isTestConfig, isTestFile, isTestRelated, restoreTestSettings } from "./testFiles";
 import type { ReportCheck } from "./report";
 import { AgentTask, CommandEvidence } from "./types";
 
@@ -85,8 +85,6 @@ function failingContent(file: string, original: string): string {
   }
   return /\.[cm]?[jt]sx?$/i.test(file) ? `${original}\n;${failure}` : failure;
 }
-
-const CODE_FILE = /\.([cm]?[jt]sx?|vue|svelte|py|go|rs|rb|java|kts?|scala|groovy|cs|fs|vb|php|swift|dart|exs?|lua|pl|c|cc|cpp|h|hpp|sh|ps1)$/i;
 
 interface Snapshot {
   prefix: string;
