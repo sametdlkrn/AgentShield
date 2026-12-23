@@ -133,6 +133,8 @@ You can give every part in the command, as in the example above. `start` asks on
 
 - It does not block the agent while it works. It shows afterwards what happened.
 - It is only as good as your tests. The report lists [changed lines that no test ran](#changed-lines-that-no-test-ran), but what your tests do not check is not noticed. `ACCEPTED` does not prove that the code is free of errors.
+- It does not judge what a claim says. "Verified" means that the linked command passed. "All tests pass" can be measured that way. "The payment system is secure" cannot, whatever the exit code is.
+- A report on your computer and one on GitHub [do not cover the same](#local-report-and-github-report).
 - Your commands run code the agent may have written, with your permissions. AgentShield is not a sandbox.
 - An agent under your user account could change AgentShield itself. For a result that does not depend on your computer, use the [GitHub checks](#github-checks). [Approval codes](#approval-codes) explains the remaining gaps.
 - It is a young project, and nobody outside it has audited it. Please report security problems as described in [SECURITY.md](SECURITY.md).
@@ -206,7 +208,7 @@ agentshield task complete <taskId> --claim "1: All tests pass" --claim "Docs are
 
 If the agent went beyond the contract, it can say why: `--reason "src/api.ts: the form calls it"` for a file, `--reason "zod: validates the form"` for a dependency. The report shows this as the agent's word. It never turns a failed check into a passed one.
 
-AgentShield runs the acceptance commands from the task record and never runs claim text. Each claim is saved as `verified` (its command exited 0), `refuted` (its command failed), or `unproven` (no linked command, or the command could not run). The link shows which command backs a claim, not that the command is a good test of it. The task stays active unless every acceptance command passes. Exit codes: `0` passed, `1` could not be verified, `2` a command failed.
+AgentShield runs the acceptance commands from the task record and never runs claim text. Each claim is saved as `verified` (its command exited 0; the text of the claim is not checked), `refuted` (its command failed), or `unproven` (no linked command, or the command could not run). The link shows which command backs a claim, not that the command is a good test of it. The task stays active unless every acceptance command passes. Exit codes: `0` passed, `1` could not be verified, `2` a command failed.
 
 Acceptance commands run with your permissions, through `cmd.exe` on Windows (not PowerShell) and `/bin/sh` elsewhere. A missing command shows as `refuted` on Windows, because `cmd.exe` reports it as an ordinary failure. They are not run when the record was edited by hand after AgentShield wrote it.
 
@@ -260,7 +262,9 @@ What the code does not cover:
 
 ## Decision report
 
-The report opens with the answers to six questions: what you need to decide, which conditions are met, which files went beyond the contract and why, which of the agent's claims are proven, which tests ran on the delivered code, and which changed lines no test ran. The evidence follows below. In JSON the answers are under `answers`.
+The report opens with the answers to six questions: what you need to decide, which conditions are met, which files went beyond the contract and why, which of the agent's claims have a passing command, which tests ran on the delivered code, and which changed lines no test ran. The evidence follows below. In JSON the answers are under `answers`.
+
+Directly under the verdict, the report lists what the verdict does not cover: skipped or unchecked files, changed code that no test ran, a behavior that rests only on your choice of command, and the text of the agent's claims. In JSON this list is `notCovered`. It does not change the verdict.
 
 ```bash
 agentshield report <taskId>
@@ -283,6 +287,16 @@ An added dependency is rejected when nobody gave a reason. With only the agent's
 
 `--out` writes `<taskId>.json` and `<taskId>.md`. Choose a folder outside the project, or the reports count as changed files. `--require-accepted` exits with `0` for accepted, `2` for rejected, and `1` for insufficient evidence. A code that matches no record exits with `2` and prints no report.
 
+### Local report and GitHub report
+
+`ACCEPTED` in one place does not stand for the other. Use both.
+
+| | On your computer | On GitHub, or in another clone |
+| --- | --- | --- |
+| Protected files that git ignores, such as `.env` | Compared with the start of the task | Not checked, because of `--skip-ignored-files`. The report says so under the verdict. |
+| Installed packages, such as `node_modules` | Used as they are. A change inside them is not noticed. | Installed again from the lockfile |
+| AgentShield itself | An agent under your account could change it | Comes from the default branch |
+
 ### Existing behavior
 
 An agent can break a feature and edit its test so that everything still passes. With `--approved`, `report` therefore also uses the tests as they were when the task started:
@@ -290,8 +304,8 @@ An agent can break a feature and edit its test so that everything still passes. 
 1. It checks out the starting commit into a temporary folder, adds the present code, and keeps the original tests, helpers, snapshots and test settings. Your project folder is not changed. Installed packages are linked, not copied.
 2. It runs the acceptance commands there. If one fails, it runs them on the original code too, and repeats the failed run. Only tests that pass on the original code and fail twice on the present code count as broken behavior.
 3. For a behavior linked with `--behavior-test`, it breaks each linked test file on purpose in the copy. A command that still passes does not run that file, so it proves nothing.
-
-4. It makes every original test file fail at once in the copy. A test command, such as `pytest` or `npm test`, that still passes hides failures, so its result counts as missing evidence. For another command, such as a build or a script of your own, AgentShield cannot expect this.
+4. It makes every original test file fail at once in the copy. A test command, such as `pytest` or `npm test`, that still passes hides failures, so its result counts as missing evidence. Another command that still passes, such as a build, runs no tests. The report says so, and it does not accept the task when no command at all runs the tests your project already has.
+5. For a behavior linked with `--behavior-command` to a command that was not seen to run a test, it breaks all code in a fresh copy. A command that still passes does not look at the code, so it proves nothing.
 
 When no existing test, helper or test setting changed, the normal run already covers the original tests and step 1 and 2 are skipped.
 
@@ -299,14 +313,14 @@ When no existing test, helper or test setting changed, the normal run already co
 | --- | --- |
 | Certain, fails the report | An original test fails on the present code. A test was removed, skipped, or pushed aside by `it.only`. |
 | Suspected, listed for you | A test has fewer assertions or was edited, shared setup changed, or a helper, snapshot or test setting changed. There is a new `conftest.py` or `__mocks__` file. This does not affect the verdict. |
-| Missing evidence | The behavior has no linked test, the test was already skipped, no command runs it, a test command passes although its tests fail, or the original tests cannot run in the copy. |
+| Missing evidence | The behavior has no linked test, the test was already skipped, no command runs it, the linked command does not look at the code, a test command passes although its tests fail, or the original tests cannot run in the copy. |
 
 ```bash
 agentshield task create --agent codex --scope "Password reset" --files "src/auth/**" \
   --preserve "Login works" --behavior-test "1: src/auth/login.test.ts" --accept "npm test"
 ```
 
-With only `--behavior-command`, AgentShield relies on your word that the command tests this behavior. `--behavior-test` also shows that the command runs the named test. If an existing test has to change, name that file itself in `--files`. A glob such as `src/**` does not allow it. For work already done, use `--replaces`.
+With only `--behavior-command`, AgentShield relies on your word that the command tests this behavior. When it did not see a test run, the report says so under the verdict. `--behavior-test` also shows that the command runs the named test. If an existing test has to change, name that file itself in `--files`. A glob such as `src/**` does not allow it. For work already done, use `--replaces`.
 
 Limits:
 
@@ -316,7 +330,7 @@ Limits:
 - Moving code that an original test imports makes that test fail.
 - Tests that were already failing cannot show anything. `start` tries the commands on the starting code and names those that fail, so that you can repair them first.
 - Code that behaves differently only while tests run is not noticed. Neither is a Python package that is installed but missing from `requirements.txt`.
-- The acceptance commands run up to four times in all, plus one to three short runs with failing tests, plus once or twice for each linked test file, and once more for the untested lines below.
+- The acceptance commands run up to four times in all, plus one to four short runs with failing tests or broken code, plus once or twice for each linked test file, and once more for the untested lines below.
 
 ### Changed lines that no test ran
 

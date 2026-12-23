@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- `report --approved` no longer accepts a task when no command runs the tests the project already has, or when a behavior is linked to a command that does not look at the code. Before, broken code was accepted behind a command such as `node -e 0` or an empty build script.
+- The report lists directly under the verdict what it does not cover: ignored files that were skipped, as on GitHub, changed files in `ignorePaths`, changed code that no test ran, a behavior whose command was not seen to run a test, and the text of the agent's claims. JSON output adds `notCovered`.
+- "Verified" and "proven" no longer read as if the text of a claim had been checked. The report and `finish` say that the linked command passed.
+- A task without a record of protected files that git ignores is `insufficient_evidence`, unless you pass `--skip-ignored-files`.
+- A rejected report names the changed files to look at, the files that made a change too risky, and once per failed command the behaviors and claims that rest on it.
+
 ## 0.5.0
 
 - `start` tries the acceptance commands once on the starting code, in a temporary copy, and names those that already fail. `--no-try` leaves this out. The report also says when a command failed before the task too, and no longer blames the agent first. The verdict stays `rejected`, because a failing command cannot show that the work is finished.

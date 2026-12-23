@@ -78,9 +78,9 @@ const total = () => agentBranch("total", "src/total.js,test/total.test.js", asyn
   await write("src/total.js", "const { price } = require('./price');\nexports.total = (count) => count * price();\n");
   await write("test/total.test.js", "require('assert').strictEqual(require('../src/total').total(2), 10);\n");
 }, "--accept", "node test/total.test.js", "--preserve", "Total is right", "--behavior-command", "1: 1");
-const greeting = () => agentBranch("greeting", "src/greeting.js", async () => {
+const greeting = (...more: string[]) => agentBranch("greeting", "src/greeting.js", async () => {
   await write("src/greeting.js", "exports.greeting = 'hi';\n");
-}, "--accept", "node src/greeting.js", "--preserve", "Greeting loads", "--behavior-command", "1: 1");
+}, "--accept", "node src/greeting.js", "--preserve", "Greeting loads", "--behavior-command", "1: 1", ...more);
 
 /** Merges main into the current branch and settles the conflict in AGENT_TASKS.md. */
 async function takeInMain(): Promise<void> {
@@ -239,7 +239,8 @@ describe("premerge", () => {
 
 describe("a branch that takes in newer work from its target", () => {
   it("is measured without the other task's files, and keeps its approval", async () => {
-    const [first, second] = [await toCents(), await greeting()];
+    // A report is only accepted when some command runs the tests that the project already has.
+    const [first, second] = [await toCents(), await greeting("--accept", "node test/price.test.js")];
     git("switch", "-q", "main");
     git("merge", "-q", first.name);
     git("switch", "-q", second.name);

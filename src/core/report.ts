@@ -1,5 +1,7 @@
 import { AgentTask, ChangedFile, StatedReason } from "./types";
 import { matchesAnyPath, matchesPath } from "./pathMatcher";
+import { ownFiles } from "./ownFiles";
+import { isTestRelated } from "./testFiles";
 import { UntestedLines, untestedDecisions, untestedRows } from "./untestedLines";
 
 export const REPORT_SCHEMA_VERSION = 1;
@@ -40,6 +42,8 @@ export interface MeasuredChange {
   uncheckedFiles: string[];
   /** False when protected files that git ignores, such as .env, were not compared. */
   ignoredFilesChecked: boolean;
+  /** True when the user left these files out on purpose, as in CI, where they do not exist. */
+  ignoredFilesSkipped?: boolean;
   /** Digest of the checked files as they are now. Absent when it could not be computed. */
   contentDigest?: string;
 }
@@ -68,6 +72,8 @@ export interface ReportInput {
   untestedLines?: UntestedLines;
   /** Points for the user to judge that do not affect the verdict. */
   extraDecisions?: string[];
+  /** Behaviors that rest on a command that was not seen to run a test. */
+  behaviorsOnUsersWord?: string[];
 }
 
 export interface CommandRun {
@@ -102,6 +108,8 @@ export interface DecisionReport {
   verdict: Verdict;
   reasons: string[];
   missingEvidence: string[];
+  /** What the verdict says nothing about, whatever it is. */
+  notCovered: string[];
   task: AgentTask;
   change: MeasuredChange | null;
   checks: ReportCheck[];
@@ -235,6 +243,7 @@ function changeChecks(input: ReportInput): ReportCheck[] {
       detail: input.changeMissingReason ?? "The task record holds no starting commit."
     }];
   }
+  const unrecorded = !change.ignoredFilesChecked && !change.ignoredFilesSkipped;
   const ignoredNote = change.ignoredFilesChecked ? "" : " Protected files that git ignores, such as .env, were not checked.";
   const uncommitted = change.files.filter((file) => !file.committedOnly).length;
   return [{
@@ -245,7 +254,14 @@ function changeChecks(input: ReportInput): ReportCheck[] {
     detail: change.files.length
       ? `${change.files.length} file(s) changed since ${change.baseCommit.slice(0, 12)}, ${uncommitted} of them with uncommitted changes. HEAD is ${change.headCommit.slice(0, 12)}.${ignoredNote}`
       : `No file changed since ${change.baseCommit.slice(0, 12)}, so there is nothing to accept.${ignoredNote}`
-  }];
+  }, ...(unrecorded ? [{
+    id: "change.ignored",
+    section: "change" as const,
+    title: "Protected files that git ignores, such as .env, did not change",
+    status: "missing" as const,
+    detail: "The task holds no record of these files, so they were not compared.",
+    decision: `To have files such as .env checked, ${REPLACE_TASK}. To leave them out on purpose, add --skip-ignored-files.`
+  }] : [])];
 }
 
 function itemChecks(
@@ -267,12 +283,51 @@ function itemChecks(
   }));
 }
 
-function decisionFor(check: ReportCheck): string {
+const LISTED_FILES = 5;
+
+/** Names the changed files that may have caused a failure. Which one it was is not known. */
+export function whereToLook(files: ChangedFile[]): string {
+  const paths = files.map((file) => file.path);
+  const code = paths.filter((file) => !isTestRelated(file) && !/\.(md|mdx|txt)$/i.test(file));
+  const listed = code.length ? code : paths;
+  return listed.length
+    ? ` Changed files to look at: ${listed.slice(0, LISTED_FILES).join(", ")}${listed.length > LISTED_FILES ? ` and ${listed.length - LISTED_FILES} more` : ""}.`
+    : "";
+}
+
+/** A claim is only as true as its command shows, so its text alone must not read as a condition that was met. */
+function conditionTitle(check: ReportCheck): string {
+  return check.id.startsWith("claims.") && check.id !== "claims.recorded" ? `Command linked to the claim "${check.title}"` : check.title;
+}
+
+/** Points the verdict says nothing about. They stand next to it, so that nobody reads more into it. */
+function notCovered(input: ReportInput): string[] {
+  const { change, untestedLines } = input;
+  const backed = (input.claims ?? []).filter((claim) => claim.evidence.status === "passed");
+  const outside = (change?.uncheckedFiles ?? []).filter((file) => !ownFiles.includes(file));
+  const unmeasured = untestedLines?.unmeasured.map((item) => item.file) ?? [];
+  return [
+    ...(change?.ignoredFilesSkipped
+      ? ["Protected files that git ignores, such as .env. This report was told to skip them, as in CI. Only a report on the computer where the task was created compares them, so the two reports do not cover the same."]
+      : []),
+    ...(outside.length ? [`Changed files that ignorePaths leaves out. Look at them yourself: ${outside.join(", ")}.`] : []),
+    ...(input.behaviorsOnUsersWord?.length
+      ? [`Whether the linked command really tests this: ${input.behaviorsOnUsersWord.join("; ")}. AgentShield did not see it run a test.`]
+      : []),
+    ...(untestedLines?.places.length ? ["Changed code that no test ran. It is listed below."] : []),
+    ...(unmeasured.length ? [`Whether a test runs the changed code in: ${unmeasured.join(", ")}.`] : []),
+    ...(backed.length
+      ? ["Whether the agent's claims are true as written. AgentShield knows that the linked command passed. It does not read or judge the text of a claim."]
+      : [])
+  ];
+}
+
+function decisionFor(check: ReportCheck, look: string): string {
   if (check.decision) return check.decision;
   if (check.status === "failed") {
     return check.section === "claims"
-      ? `The agent's claim "${check.title}" is wrong. Send the work back.`
-      : `Send the work back, or undo it: ${check.title}. ${check.detail}`;
+      ? `The command linked to the agent's claim "${check.title}" failed. Send the work back.${look}`
+      : `Send the work back, or undo it: ${check.title}. ${check.detail}${look}`;
   }
   return check.section === "claims" || check.section === "behaviors"
     ? `Check this yourself, or ask the agent for evidence: ${check.title}`
@@ -280,24 +335,25 @@ function decisionFor(check: ReportCheck): string {
 }
 
 function answer(input: ReportInput, checks: ReportCheck[], verdict: Verdict): ReportAnswers {
-  const titles = (status: CheckStatus, only?: ReportSection) =>
-    checks.filter((check) => check.status === status && (!only || check.section === only)).map((check) => check.title);
-  const claims = (status: CheckStatus) => (input.claims?.length ? titles(status, "claims") : []);
+  const look = whereToLook(input.change?.files ?? []);
+  const conditions = (status: CheckStatus) => checks.filter((check) => check.status === status).map(conditionTitle);
+  const claims = (status: CheckStatus) =>
+    (input.claims?.length ? checks.filter((check) => check.status === status && check.section === "claims").map((check) => check.title) : []);
   // Without a decision of its own, the policy check only repeats what the scope check says.
   const outOfScope = checks.some((check) => check.id === "scope.respected" && check.status === "failed");
   const open = checks.filter((check) => check.status !== "passed" && !(outOfScope && check.id === "scope.policy" && !check.decision));
   return {
-    conditions: { met: titles("passed"), failed: titles("failed"), missing: titles("missing") },
+    conditions: { met: conditions("passed"), failed: conditions("failed"), missing: conditions("missing") },
     scopeExceptions: scopeExceptions(input),
     claims: { proven: claims("passed"), disproven: claims("failed"), unproven: claims("missing") },
     commandRuns: input.commandRuns ?? [],
     untestedLines: input.untestedLines ?? null,
     decisions: [
       // One cause can leave several checks open. The user decides on it once.
-      ...new Set(open.sort((a, b) => Number(b.status === "failed") - Number(a.status === "failed")).map(decisionFor)),
+      ...new Set(open.sort((a, b) => Number(b.status === "failed") - Number(a.status === "failed")).map((check) => decisionFor(check, look))),
       ...(input.untestedLines ? untestedDecisions(input.untestedLines) : []),
       ...(input.extraDecisions ?? []),
-      ...(verdict === "accepted" ? ["Every condition is met. Review the change and decide whether to merge it."] : [])
+      ...(verdict === "accepted" ? ["Every check passed. Read above what the verdict does not cover, review the change, and decide whether to merge it."] : [])
     ]
   };
 }
@@ -329,6 +385,7 @@ export function buildReport(input: ReportInput): DecisionReport {
         ? checks.filter((check) => check.status === "failed").map(describe)
         : missingEvidence,
     missingEvidence,
+    notCovered: notCovered(input),
     task: input.task,
     change: input.change ?? null,
     checks,
@@ -396,12 +453,12 @@ function renderAnswers({ conditions, scopeExceptions: exceptions, claims, comman
       ]
       : ["None found."]),
     "",
-    "## Which of the agent's claims are proven?",
+    "## Which of the agent's claims have a passing command?",
     "",
     ...orNone([
-      ...bullets("Disproven", claims.disproven),
-      ...bullets("Not proven", claims.unproven),
-      ...bullets("Proven by a command result", claims.proven)
+      ...bullets("The linked command failed", claims.disproven),
+      ...bullets("Nothing shows it", claims.unproven),
+      ...bullets("The linked command passed. The text of the claim was not checked", claims.proven)
     ], "The agent made no claim."),
     "",
     "## Which tests ran on the delivered code?",
@@ -452,6 +509,7 @@ export function renderReportMarkdown(report: DecisionReport): string {
     "",
     `**Verdict: ${verdictLabels[report.verdict]}**`,
     "",
+    ...(report.notCovered.length ? ["The verdict does not cover:", "", ...report.notCovered.map((item) => `- ${inline(item)}`), ""] : []),
     ...renderAnswers(report.answers),
     "# Evidence",
     "",

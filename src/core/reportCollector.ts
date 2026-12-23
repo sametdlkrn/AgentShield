@@ -6,7 +6,7 @@ import { evidenceStatus, runAcceptanceCommands } from "./claims";
 import { isUnchecked, readContent, contentReader } from "./content";
 import { allowedReason, filesOfAllowedDependencies, findAddedDependencies, isLockfile } from "./dependencies";
 import { compareWithTarget, getGitChanges } from "../git/gitClient";
-import { buildReport, CommandRun, DecisionReport, MeasuredChange, ReportEvidence, ReportItem, statedReason } from "./report";
+import { buildReport, CommandRun, DecisionReport, MeasuredChange, ReportEvidence, ReportItem, statedReason, whereToLook } from "./report";
 import { checkRegression, commandDecision, regressionChecks, regressionDecisions } from "./regression";
 import { landedWorkChecks } from "./landedWork";
 import { withIgnoredFiles } from "./ignoredFiles";
@@ -147,7 +147,8 @@ async function measureChange(
         headCommit: (await simpleGit(root).revparse(["HEAD"])).trim(),
         files: changedFiles.filter((file) => !unchecked(file)),
         uncheckedFiles: changedFiles.filter(unchecked).map((file) => file.path),
-        ignoredFilesChecked: !skipIgnoredFiles && Boolean(task.ignoredFilesDigest)
+        ignoredFilesChecked: !skipIgnoredFiles && Boolean(task.ignoredFilesDigest),
+        ...(skipIgnoredFiles ? { ignoredFilesSkipped: true } : {})
       }
     };
   } catch (error) {
@@ -183,12 +184,22 @@ function policyEvidence(config: AgentShieldConfig, task: AgentTask, change: Meas
     baseCommit: change.baseCommit,
     editedTaskIds: isContractEdited(task) ? [task.id] : []
   };
+  const tooRisky = !isRiskAllowed(result.risk, result.allowedRiskLevel);
+  // The scope check already names the files outside the task.
+  const causes = new Map<string, Set<string>>();
+  for (const { file, message, detail } of tooRisky ? scored.findings : []) {
+    if (!file || unrelatedFiles.includes(file) || allowedDependencyFiles.has(file)) continue;
+    const reason = message.replace(" detected", "").toLowerCase();
+    causes.set(file, (causes.get(file) ?? new Set()).add(/^\d/.test(detail ?? "") ? `${reason} (${detail})` : reason));
+  }
+  const raisedBy = causes.size ? ` Raised by ${[...causes].map(([file, reasons]) => `${file}: ${[...reasons].join(", ")}`).join("; ")}.` : "";
   return {
     status: isCheckPassing(result) ? "passed" : "failed",
     detail: `Risk is ${result.risk} (${result.score}/100), policy allows ${result.allowedRiskLevel}.`
-      + (unrelatedFiles.length ? ` ${unrelatedFiles.length} file(s) outside the task scope.` : ""),
-    ...(isRiskAllowed(result.risk, result.allowedRiskLevel) ? {} : {
-      decision: `The change is riskier than this project allows (${result.risk}, allowed ${result.allowedRiskLevel}). `
+      + (unrelatedFiles.length ? ` ${unrelatedFiles.length} file(s) outside the task scope.` : "")
+      + raisedBy,
+    ...(!tooRisky ? {} : {
+      decision: `The change is riskier than this project allows (${result.risk}, allowed ${result.allowedRiskLevel}).${raisedBy} `
         + "Have it split into smaller tasks, or review it yourself. A wider scope does not change this."
     })
   };
@@ -313,10 +324,19 @@ export async function createReport(
   const allowedDependencyFiles = change
     ? await filesOfAllowedDependencies(root, change.baseCommit, change.files, [task])
     : new Set<string>();
+  const look = whereToLook(change?.files ?? []);
+  const failure = (command: string): string => {
+    const resting = [
+      ...task.protectedBehaviors.filter((text) => task.behaviorTests?.some((item) => item.behavior === text && item.command === command)).map((text) => `"${text}"`),
+      ...(task.claims ?? []).filter((claim) => claim.command === command).map((claim) => `the claim "${claim.text}"`)
+    ];
+    return `Send the work back, or undo it: "${command}" fails on the delivered code (exit ${latestRun(task, command)?.exitCode ?? "none"}). Its output names what failed.${look}`
+      + (resting.length ? ` Not shown because of this: ${resting.join(", ")}.` : "");
+  };
   // One cause gets one decision, wherever the command is used: a condition, a claim or a behavior.
   const explained = (command: string | undefined, evidence: ReportEvidence): ReportEvidence => {
     const result = regression.originalTests.find((item) => item.command === command);
-    const decision = result && commandDecision(result);
+    const decision = (result && commandDecision(result)) ?? (command && evidence.status === "failed" ? failure(command) : undefined);
     return decision && !evidence.decision && evidence.status !== "passed" ? { ...evidence, decision } : evidence;
   };
 
@@ -330,17 +350,24 @@ export async function createReport(
     // The recorded task: its digest covers the recorded results, not the fresh ones.
     policy: change && policyEvidence(config, recorded, change, allowedDependencyFiles),
     dependencies: change && await dependencyItems(root, task, change),
-    behaviors: regression.behaviors.map(({ text, status, detail }) => {
+    behaviorsOnUsersWord: regression.behaviors.filter((item) => item.onUsersWord && item.status === "passed").map((item) => item.text),
+    behaviors: regression.behaviors.map(({ text, status, detail, decision }) => {
       // A failed command or claim disproves a behavior. Only its original test can show that it was kept.
       const present = behaviorEvidence(task, text, delivered);
       const command = task.behaviorTests?.find((item) => item.behavior === text)?.command;
-      return { text, evidence: explained(command, present.status === "failed" ? present : { status, detail }) };
+      return {
+        text,
+        evidence: present.status === "failed"
+          ? explained(command, present)
+          // The command itself passed, so a failure here comes from the original tests and keeps its own words.
+          : status === "failed" ? { status, detail } : explained(command, { status, detail, ...(decision ? { decision } : {}) })
+      };
     }),
     claims: task.claims?.map((claim) => ({ text: claim.text, evidence: explained(claim.command, claimEvidence(task, claim, delivered)) })),
     acceptance: task.acceptanceCommands.map((text) => ({ text, evidence: explained(text, commandEvidence(task, text, delivered)) })),
     commandRuns: commandRuns(task, delivered),
     untestedLines,
-    extraChecks: [...regressionChecks(regression), ...combined],
+    extraChecks: [...regressionChecks(regression, look), ...combined],
     extraDecisions: [
       ...regressionDecisions(regression),
       ...[...allowedDependencyFiles].filter(isLockfile).map((file) =>

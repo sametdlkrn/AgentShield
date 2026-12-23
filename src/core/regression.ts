@@ -30,10 +30,15 @@ export interface CommandRegression extends RegressionResult {
   failedBefore?: boolean;
   /** The command passes even when every test file fails, so its exit code shows nothing. */
   ignoresFailures?: boolean;
+  /** The command is no test command, and it passes even when every test file fails. */
+  runsNoTests?: boolean;
 }
 
 export interface BehaviorRegression extends RegressionResult {
   text: string;
+  /** The user linked a command that was not seen to run a test, so only the user knows what it shows. */
+  onUsersWord?: boolean;
+  decision?: string;
 }
 
 export interface RegressionReport {
@@ -80,6 +85,8 @@ function failingContent(file: string, original: string): string {
   }
   return /\.[cm]?[jt]sx?$/i.test(file) ? `${original}\n;${failure}` : failure;
 }
+
+const CODE_FILE = /\.([cm]?[jt]sx?|vue|svelte|py|go|rs|rb|java|kts?|scala|groovy|cs|fs|vb|php|swift|dart|exs?|lua|pl|c|cc|cpp|h|hpp|sh|ps1)$/i;
 
 interface Snapshot {
   prefix: string;
@@ -141,6 +148,7 @@ class Inspection {
   private presentCopy?: Promise<ProjectCopy>;
   private presentCode?: Promise<IntactRun>;
   private originalCode?: Promise<IntactRun>;
+  private brokenProject?: Promise<Map<string, CommandEvidence>>;
   private readonly copies: ProjectCopy[] = [];
   private readonly findings: RegressionReport["findings"];
 
@@ -312,7 +320,16 @@ class Inspection {
         }
       }
     }
-    for (const command of await this.commandsThatIgnoreFailures(commands.filter((item) => results.get(item)?.status === "passed"))) {
+    const { hiding, withoutTests } = await this.commandsThatIgnoreFailures(commands.filter((item) => results.get(item)?.status === "passed"));
+    for (const command of withoutTests) {
+      const detail = `"${command}" passes, but it runs none of the tests from the start of the task: it also passes when every test file is made to fail on purpose.`;
+      results.set(command, {
+        // This one only has to pass when another command runs the tests, or when the task itself replaces all of them.
+        ...(withoutTests.length === commands.length && existing.some((file) => !this.isPermitted(file)) ? missing(detail) : passed(detail)),
+        runsNoTests: true
+      });
+    }
+    for (const command of hiding) {
       results.set(command, {
         ...missing(`"${command}" still passes when every test file is made to fail on purpose, so a passing run shows nothing. Something makes it report success, or it runs none of the tests from the start of the task.`),
         ignoresFailures: true
@@ -323,40 +340,63 @@ class Inspection {
 
   /**
    * Makes every original test file fail at once in a copy. A test command that still passes there hides failures.
+   * Any other command that still passes runs no tests.
    * This is quick: most test runners stop at the error before any test runs.
    */
-  private async commandsThatIgnoreFailures(commands: string[]): Promise<string[]> {
-    const checked: string[] = [];
-    for (const command of commands) {
-      if (await runsTestFiles(this.root, command)) checked.push(command);
+  private async commandsThatIgnoreFailures(commands: string[]): Promise<{ hiding: string[]; withoutTests: string[] }> {
+    const tests = [...this.snapshot.baseFiles].filter((file) => (isTestFile(file) || this.isLinked(file)) && !file.startsWith("../"));
+    if (!commands.length || !tests.length) {
+      return { hiding: [], withoutTests: [] };
     }
-    const tests = [...this.snapshot.baseFiles].filter((file) => isTestFile(file) && !file.startsWith("../"));
-    if (!checked.length || !tests.length) {
-      return [];
+    const testCommands: string[] = [];
+    for (const command of commands) {
+      if (await runsTestFiles(this.root, command)) testCommands.push(command);
     }
     const verified = (results: Map<string, CommandEvidence>, command: string) => evidenceStatus(results.get(command)) === "verified";
     const present = await this.onPresentCopy();
     const failing = await this.runChanged(present, tests, failingContent);
-    const suspects = checked.filter((command) => verified(failing, command));
+    const suspects = commands.filter((command) => verified(failing, command));
     if (!suspects.length) {
-      return [];
+      return { hiding: [], withoutTests: [] };
     }
     // A test script may end the process itself before it reaches the added error, which is no trick.
     const broken = await this.runChanged(present, tests, brokenContent);
     const certain = suspects.filter((command) => verified(broken, command));
-    if (certain.length === suspects.length) {
-      return certain;
+    const withoutTests = certain.filter((command) => !testCommands.includes(command));
+    const suspectTests = suspects.filter((command) => testCommands.includes(command));
+    if (suspectTests.every((command) => certain.includes(command))) {
+      return { hiding: suspectTests, withoutTests };
     }
     const original = await this.onOriginalCode();
     const before = await this.runChanged(original.copy, tests, failingContent);
-    return suspects.filter((command) => certain.includes(command)
+    const hiding = suspectTests.filter((command) => certain.includes(command)
       || (verified(original.results, command) && evidenceStatus(before.get(command)) === "refuted"));
+    return { hiding, withoutTests };
   }
 
-  /** Runs the commands while the test files in the copy have other content, then puts them back. */
-  private async runChanged(copy: ProjectCopy, tests: string[], change: (file: string, original: string) => string) {
+  /**
+   * Breaks all code of the project, in a fresh copy so that no earlier build output is left. A command that still
+   * passes there reads none of it, like "exit 0". Unknown, and so false, when the project has no code files.
+   */
+  private readsNoCode(command: string): Promise<boolean> {
+    this.brokenProject ??= (async () => {
+      const copy = await this.originalTestsOnNewCode();
+      const code = [...new Set([...this.snapshot.baseFiles, ...this.snapshot.changedPaths])]
+        .filter((file) => CODE_FILE.test(file) && !/^\.\.\/|(^|\/)(node_modules|\.?venv)\//.test(file));
+      return code.length ? this.runChanged(copy, code, brokenContent, "Checking that the linked commands look at the code") : new Map();
+    })();
+    return this.brokenProject.then((results) => evidenceStatus(results.get(command)) === "verified");
+  }
+
+  /** Runs the commands while the files in the copy have other content, then puts them back. */
+  private async runChanged(
+    copy: ProjectCopy,
+    files: string[],
+    change: (file: string, original: string) => string,
+    title = "Checking that the commands notice failing tests"
+  ) {
     const originals = new Map<string, Buffer>();
-    for (const file of tests) {
+    for (const file of files) {
       const content = await fs.readFile(path.join(copy.root, file)).catch(() => undefined);
       if (content) {
         originals.set(file, content);
@@ -364,7 +404,7 @@ class Inspection {
       }
     }
     try {
-      return await this.runIn(copy, "Checking that the test commands notice failing tests", "ignore");
+      return await this.runIn(copy, title, "ignore");
     } finally {
       for (const [file, content] of originals) {
         await replaceInCopy(copy, file, (target) => fs.writeFile(target, content));
@@ -380,13 +420,37 @@ class Inspection {
     return new Map(evidence.map((item) => [item.command, item]));
   }
 
-  private async judgeBehavior(behavior: BehaviorLink, results: CommandRegression[]): Promise<RegressionResult> {
+  /** Judges a behavior by the command the user linked to it, without knowing which test shows it. */
+  private async judgeByCommand(command: string, result: CommandRegression | undefined): Promise<Omit<BehaviorRegression, "text">> {
+    if (!result) {
+      return missing(`"${command}" is not one of the task's acceptance commands.`);
+    }
+    const linked = `You linked "${command}" to this behavior.`;
+    // Without a test run the command may still show the behavior, for example a build. That it passed is all that is known.
+    const untested = result.runsNoTests || (result.status === "passed" && !(await runsTestFiles(this.root, command)));
+    if (!untested) {
+      return { status: result.status, detail: `${linked} ${result.detail}` };
+    }
+    if (await this.readsNoCode(command)) {
+      return {
+        ...missing(`${linked} It still passes when all code of the project is broken on purpose, so it shows nothing about this behavior.`),
+        decision: `"${command}" does not look at the code, so it cannot show any behavior. Create a new task with --replaces <approval code> and link a test instead, with --behavior-test or --behavior-command.`
+      };
+    }
+    // A command that notices broken tests runs them, whatever its name is.
+    return result.runsNoTests || !this.hasTests()
+      ? { ...passed(`${linked} It passed. AgentShield did not see it run a test, so only you know whether it shows this behavior.`), onUsersWord: true }
+      : { status: result.status, detail: `${linked} ${result.detail}` };
+  }
+
+  private hasTests(): boolean {
+    return [...this.snapshot.baseFiles].some((file) => isTestFile(file) || this.isLinked(file));
+  }
+
+  private async judgeBehavior(behavior: BehaviorLink, results: CommandRegression[]): Promise<Omit<BehaviorRegression, "text">> {
     const originalTests = results.filter((result) => behavior.command === undefined || result.command === behavior.command);
     if (!behavior.tests.length && behavior.command !== undefined) {
-      const [result] = originalTests;
-      return result
-        ? { status: result.status, detail: `You linked "${result.command}" to this behavior. ${result.detail}` }
-        : missing(`"${behavior.command}" is not one of the task's acceptance commands.`);
+      return this.judgeByCommand(behavior.command, originalTests[0]);
     }
     if (!behavior.tests.length) {
       return missing("No test is linked to this behavior, so nothing shows that it still works. Link one with --behavior-test or --behavior-command when you create the task.");
@@ -469,7 +533,11 @@ class Inspection {
 const NAME_TEST_FILE = "create a new task with --replaces <approval code> and name each changed test file itself in --files";
 
 /** What the user has to decide about a command whose result says nothing about the change. */
-export function commandDecision({ command, failedBefore, ignoresFailures }: CommandRegression): string | undefined {
+export function commandDecision({ command, status, failedBefore, ignoresFailures, runsNoTests }: CommandRegression): string | undefined {
+  if (runsNoTests && status !== "passed") {
+    return "No acceptance command runs the tests this project already has, so nothing shows that they still pass. "
+      + "Create a new task with --replaces <approval code> and add the test command to --accept, for example npm test.";
+  }
   if (failedBefore) {
     return `"${command}" failed before this task started too. If making it pass was the goal, the work is not finished. `
       + "If its tests were already broken, this does not show that the agent did anything wrong: repair them in a task of their own, then start this task again.";
@@ -479,21 +547,24 @@ export function commandDecision({ command, failedBefore, ignoresFailures }: Comm
     : undefined;
 }
 
-export function regressionChecks({ weakening, originalTests }: RegressionReport): ReportCheck[] {
+/** `look` names the changed files to look at first. */
+export function regressionChecks({ weakening, originalTests }: RegressionReport, look = ""): ReportCheck[] {
   return [{
     id: "tests.kept",
     section: "tests",
     title: "No existing test was removed or skipped",
     decision: `Ask for the removed or skipped tests back. If you agree with the change, ${NAME_TEST_FILE}.`,
     ...weakening
-  }, ...originalTests.map((result) => ({ ...result, open: commandDecision(result) })).map(({ command, status, detail, open }, index): ReportCheck => ({
+  }, ...originalTests.map((result) => ({ ...result, open: commandDecision(result) })).map(({ command, status, detail, open, runsNoTests }, index): ReportCheck => ({
     id: `tests.original.${index + 1}`,
     section: "tests",
-    title: `Tests from the start of the task pass on the present code: ${command}`,
+    title: runsNoTests && status === "passed"
+      ? `Command passes on the present code, without running a test: ${command}`
+      : `Tests from the start of the task pass on the present code: ${command}`,
     status,
     detail,
     ...(status === "failed"
-      ? { decision: `Decide whether existing behavior was meant to change ("${command}"). If not, send the work back. If so, ${NAME_TEST_FILE}.` }
+      ? { decision: `Decide whether existing behavior was meant to change ("${command}"). If not, send the work back. If so, ${NAME_TEST_FILE}.${look}` }
       : open ? { decision: open } : {})
   }))];
 }
