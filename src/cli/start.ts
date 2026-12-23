@@ -46,6 +46,9 @@ export async function startTask(root: string, branch: string | undefined, option
   heading("AgentShield Task Created");
   console.log(`Task: ${task.id}`);
   console.log(`Branch: ${name}, from ${target.ref}`);
+  if (target.unpushed) {
+    console.log(pc.yellow(`${target.name} is not on ${target.remote}, so the task starts from the branch on this computer.`));
+  }
   const unpushed = target.remote ? await countCommits(root, `${target.ref}..refs/heads/${target.name}`) : 0;
   if (unpushed) {
     console.log(pc.yellow(`Your local ${target.name} has ${unpushed} commit(s) that ${target.ref} lacks. They are not in the new branch.`));

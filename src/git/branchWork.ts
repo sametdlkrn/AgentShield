@@ -8,6 +8,8 @@ export interface Target {
   name: string;
   /** The same branch as git knows it here, e.g. "origin/main". */
   ref: string;
+  /** True when the repository has a remote, but this branch was never pushed to it. */
+  unpushed?: boolean;
 }
 
 const succeeds = (result: Promise<string>) => result.then(() => true, () => false);
@@ -52,12 +54,16 @@ export async function fetchTarget(root: string, wanted: string | undefined, opti
       return { remote, name, ref: remote ? `${remote}/${name}` : name };
     }
   }
+  // Only for a branch the user named: the default branch is never silently taken from this computer.
+  if (remote && wanted && await refExists(git, `refs/heads/${wanted}`)) {
+    return { remote, name: wanted, ref: wanted, unpushed: true };
+  }
   if (!(await refExists(git, "HEAD"))) {
     throw new Error("This repository has no commit yet. Make a first commit, then run this again.");
   }
   const place = remote ? `on ${remote}` : "in this repository";
   throw new Error(wanted
-    ? `Branch ${wanted} was not found ${place}.`
+    ? `Branch ${wanted} was not found ${remote ? `on ${remote} or on this computer` : place}.`
     : `No default branch was found ${place}. ${remote ? "Push it first, or name" : "Name"} a branch with ${option}.`);
 }
 

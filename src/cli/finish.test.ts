@@ -125,6 +125,38 @@ describe("start", () => {
     expect(done.output).not.toMatch(/(\w{4}-){3}\w{4}/);
   });
 
+  it("starts from a named branch that was never pushed", async () => {
+    git("switch", "-qc", "base/tests");
+    await write("src/local.js", "not pushed\n");
+    git("add", "-A");
+    git("commit", "-qm", "local only");
+    git("switch", "-q", "main");
+    const { output, exitCode } = await start("--from", "base/tests");
+    expect(exitCode).toBe(0);
+    expect(git("rev-parse", "HEAD")).toBe(git("rev-parse", "base/tests"));
+    expect(output).toContain("Branch: feature/a, from base/tests");
+    expect(output).toContain("base/tests is not on origin");
+    expect(output).toContain("finish --into base/tests");
+  });
+
+  it("uses the pushed version of a named branch when there is one", async () => {
+    git("switch", "-qc", "base/tests");
+    git("push", "-q", "origin", "base/tests");
+    git("commit", "-qm", "local only", "--allow-empty");
+    const { output, exitCode } = await start("--from", "base/tests");
+    expect(exitCode).toBe(0);
+    expect(git("rev-parse", "HEAD")).toBe(git("rev-parse", "origin/base/tests"));
+    expect(output).toContain("Your local base/tests has 1 commit(s) that origin/base/tests lacks");
+    expect(output).not.toContain("is not on origin");
+  });
+
+  it("refuses a named branch that does not exist anywhere", async () => {
+    const { output, exitCode } = await start("--from", "base/tests");
+    expect(exitCode).toBe(1);
+    expect(output).toContain("Branch base/tests was not found on origin or on this computer.");
+    expect(git("branch", "--show-current")).toBe("main");
+  });
+
   it("names what is missing instead of filling it in", async () => {
     const { output, exitCode } = await cli("start", "feature/a", "--scope", "Change a", "--files", "src/**");
     expect(exitCode).toBe(1);
@@ -172,6 +204,25 @@ describe("finish", () => {
     expect(pushed()).toContain(git("rev-parse", "HEAD"));
     expect(git("log", "-1", "--format=%s")).toBe("Change a");
     expect(git("show", "--name-only", "--format=", "HEAD").split("\n")).toEqual(["AGENT_TASKS.md", "src/[new].js", "src/a.js"]);
+  });
+
+  it("finishes a task that started from a branch that was never pushed", async () => {
+    git("switch", "-qc", "base/tests");
+    await write("other.js", "not part of the task\n");
+    git("add", "-A");
+    git("commit", "-qm", "local only");
+    await start("--from", "base/tests");
+    await write("src/a.js", "2\n");
+    const local = await finish("--into", "base/tests", "--no-push");
+    expect(local.exitCode).toBe(0);
+    expect(local.output).not.toContain("publishes its commits");
+    expect(pushed()).toBe("");
+
+    const { output, exitCode } = await finish("--into", "base/tests");
+    expect(exitCode).toBe(0);
+    expect(output).toContain("The push also publishes its commits as part of feature/a");
+    expect(pushed()).toContain(git("rev-parse", "HEAD"));
+    expect(git("ls-remote", "origin", "refs/heads/base/tests")).toBe("");
   });
 
   it("commits nothing when a file is outside the task", async () => {
