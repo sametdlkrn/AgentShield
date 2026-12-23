@@ -92,9 +92,9 @@ describe("report on existing behavior", () => {
     expect(exitCode).toBe(2);
     expect(report.answers.commandRuns[0].exitCode).toBe(0);
     expect(report.answers.conditions.failed).toEqual(expect.arrayContaining([
-      "Login works", "Tests from the start of the task pass on the present code: node verify.js"
+      "Login works", "The tests from before the task still pass: node verify.js"
     ]));
-    expect(report.answers.decisions.join("\n")).toContain("Suspected only, look at it yourself: src/login.test.js");
+    expect(report.answers.decisions.join("\n")).toContain("Check that it still tests the right thing. src/login.test.js");
   });
 
   it("does not accept a behavior without a test, even with a passing claim", async () => {

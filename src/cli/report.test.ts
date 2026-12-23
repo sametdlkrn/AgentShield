@@ -113,7 +113,7 @@ describe("report command", () => {
 
     const result = await report(id);
     expect(result.report.verdict).toBe("rejected");
-    expect(result.report.reasons.join("\n")).toContain('"node verify.js" exited 1');
+    expect(result.report.reasons.join("\n")).toContain('"node verify.js" failed (exit code 1)');
     expect(result.exitCode).toBe(2);
   });
 
@@ -136,7 +136,7 @@ describe("report command", () => {
 
     const result = await report(id);
     expect(result.report.verdict).toBe("insufficient_evidence");
-    expect(result.report.missingEvidence.join("\n")).toContain("no completion claim");
+    expect(result.report.missingEvidence.join("\n")).toContain("Nobody recorded what the agent says is done");
     expect(result.exitCode).toBe(1);
   });
 

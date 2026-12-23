@@ -6,8 +6,8 @@ import { evidenceStatus, runAcceptanceCommands } from "./claims";
 import { isUnchecked, readContent, contentReader } from "./content";
 import { allowedReason, filesOfAllowedDependencies, findAddedDependencies, isLockfile } from "./dependencies";
 import { compareWithTarget, getGitChanges } from "../git/gitClient";
-import { buildReport, CommandRun, DecisionReport, MeasuredChange, ReportEvidence, ReportItem, statedReason, whereToLook } from "./report";
-import { checkRegression, commandDecision, regressionChecks, regressionDecisions } from "./regression";
+import { buildReport, CommandRun, DecisionReport, MeasuredChange, readableTime, ReportEvidence, ReportItem, statedReason, whereToLook } from "./report";
+import { brokenDecision, checkRegression, commandDecision, regressionChecks, regressionDecisions } from "./regression";
 import { landedWorkChecks } from "./landedWork";
 import { withIgnoredFiles } from "./ignoredFiles";
 import { comparePackages } from "./installedPackages";
@@ -41,17 +41,17 @@ function latestRun(task: AgentTask, command: string): CommandEvidence | undefine
 /** Why a result says nothing about the delivered code, or undefined when it does. */
 function mismatch(run: CommandEvidence, delivered: DeliveredCode): string | undefined {
   if (!delivered.contentDigest) {
-    return `"${run.command}" ran at ${run.ranAt}, but the exact version of the delivered code could not be determined.`;
+    return `"${run.command}" ran at ${readableTime(run.ranAt)}, but the exact version of the delivered code could not be determined.`;
   }
   if (!run.contentDigest) {
-    return `"${run.command}" ran at ${run.ranAt}, but the result is not tied to one version of the code: `
+    return `"${run.command}" ran at ${readableTime(run.ranAt)}, but the result is not tied to one version of the code: `
       + "the files changed during the run, or an older AgentShield recorded it. Run it again.";
   }
   if (run.contentDigest !== delivered.contentDigest) {
-    return `"${run.command}" ran at ${run.ranAt} on different code than the code delivered now. Run it again.`;
+    return `"${run.command}" ran at ${readableTime(run.ranAt)} on different code than the code delivered now. Run it again.`;
   }
   return delivered.ignoredChangedAt !== undefined && delivered.ignoredChangedAt > Date.parse(run.ranAt)
-    ? `"${run.command}" ran at ${run.ranAt}, before the latest change to a protected file that git ignores. Run it again.`
+    ? `"${run.command}" ran at ${readableTime(run.ranAt)}, before the latest change to a protected file that git ignores. Run it again.`
     : undefined;
 }
 
@@ -70,7 +70,7 @@ export function commandEvidence(task: AgentTask, command: string, delivered?: De
   }
   const status = evidenceStatus(latest);
   if (status === "unproven") {
-    return missing(`"${command}" did not run to completion at ${latest.ranAt}.`);
+    return missing(`"${command}" did not finish at ${readableTime(latest.ranAt)}.`);
   }
   const problem = delivered && mismatch(latest, delivered);
   if (problem) {
@@ -78,13 +78,13 @@ export function commandEvidence(task: AgentTask, command: string, delivered?: De
   }
   if (status === "refuted" && delivered?.packagesMissing) {
     return missing(
-      `"${command}" exited ${latest.exitCode} at ${latest.ranAt}, but this project's packages are not installed. The failure may come from that alone.`,
+      `"${command}" failed (exit code ${latest.exitCode}) at ${readableTime(latest.ranAt)}, but this project's packages are not installed. The failure may come from that alone.`,
       "Install this project's packages, for example with npm ci, then run this report again. Until then, a failed command does not show that the agent's work is wrong."
     );
   }
   return {
     status: status === "verified" ? "passed" : "failed",
-    detail: `"${command}" exited ${latest.exitCode} at ${latest.ranAt}.`
+    detail: `"${command}" ${status === "verified" ? "passed" : `failed (exit code ${latest.exitCode})`} at ${readableTime(latest.ranAt)}.`
   };
 }
 
@@ -92,7 +92,7 @@ export function commandEvidence(task: AgentTask, command: string, delivered?: De
 function claimEvidence(task: AgentTask, claim: TaskClaim, delivered?: DeliveredCode): ReportEvidence {
   return claim.command
     ? commandEvidence(task, claim.command, delivered)
-    : missing("The claim is not linked to a command.");
+    : missing("It is not linked to a command.");
 }
 
 /** Claims are stored with single spaces and with "<!--" broken up, so compare in that form. */
@@ -162,13 +162,13 @@ async function measureChange(
 
 function recordEvidence(task: AgentTask, approved: boolean): ReportEvidence {
   if (isContractEdited(task)) {
-    return { status: "failed", detail: "The task record no longer matches the digest AgentShield wrote." };
+    return { status: "failed", detail: "The task record was edited after AgentShield wrote it: it no longer matches its digest." };
   }
   // An agent can write a record with a valid digest, so only the user's code shows whose contract this is.
   return approved
-    ? { status: "passed", detail: "The task record and the project rules match the approval code." }
-    : missing("No approval code was given, so nothing shows that this is the task you created. Pass --approved with the code from task create.",
-      "Run this report again with --approved and the code you kept. Until then, treat every result here as the agent's word.");
+    ? { status: "passed", detail: "The task and the project rules match your approval code." }
+    : missing("No approval code was given, so nothing shows that this is the task you created.",
+      "Run this report again with --approved and the approval code you kept. Without it, everything here is only the agent's word.");
 }
 
 /** Applies the same policy as `check --fail-on-risk`, but to this task's change and scope only. */
@@ -199,12 +199,12 @@ function policyEvidence(config: AgentShieldConfig, task: AgentTask, change: Meas
   const raisedBy = causes.size ? ` Raised by ${[...causes].map(([file, reasons]) => `${file}: ${[...reasons].join(", ")}`).join("; ")}.` : "";
   return {
     status: isCheckPassing(result) ? "passed" : "failed",
-    detail: `Risk is ${result.risk} (${result.score}/100), policy allows ${result.allowedRiskLevel}.`
-      + (unrelatedFiles.length ? ` ${unrelatedFiles.length} file(s) outside the task scope.` : "")
+    detail: `The risk is ${result.risk} (${result.score} of 100 points). This project allows up to ${result.allowedRiskLevel}.`
+      + (unrelatedFiles.length ? ` ${unrelatedFiles.length} changed file(s) are not allowed by the task.` : "")
       + raisedBy,
     ...(!tooRisky ? {} : {
       decision: `The change is riskier than this project allows (${result.risk}, allowed ${result.allowedRiskLevel}).${raisedBy} `
-        + "Have it split into smaller tasks, or review it yourself. A wider scope does not change this."
+        + "Have it split into smaller tasks, or review it yourself. Allowing more files does not change this."
     })
   };
 }
@@ -214,7 +214,7 @@ async function dependencyItems(root: string, task: AgentTask, change: MeasuredCh
   return (await findAddedDependencies(root, change.baseCommit, change.files)).map((item) => {
     const allowed = allowedReason(task, item);
     const reason = statedReason(task.reasons, item.name);
-    const approve = `To allow it, create a new task with --replaces <approval code> and --allow-dependency "${item.name}: <reason>".`;
+    const approve = `To allow it, create the task again with --replaces <approval code> and --allow-dependency "${item.name}: <reason>".`;
     const evidence: ReportEvidence = allowed
       ? { status: "passed", detail: `${item.detail}. You allowed it: ${allowed}` }
       : reason
@@ -346,13 +346,13 @@ export async function createReport(
       ...task.protectedBehaviors.filter((text) => task.behaviorTests?.some((item) => item.behavior === text && item.command === command)).map((text) => `"${text}"`),
       ...(task.claims ?? []).filter((claim) => claim.command === command).map((claim) => `the claim "${claim.text}"`)
     ];
-    return `Send the work back, or undo it: "${command}" fails on the delivered code (exit ${latestRun(task, command)?.exitCode ?? "none"}). Its output names what failed.${look}`
-      + (resting.length ? ` Not shown because of this: ${resting.join(", ")}.` : "");
+    return `"${command}" fails on the finished code (exit code ${latestRun(task, command)?.exitCode ?? "none"}). Its output names what failed.${look}`
+      + (resting.length ? ` This depends on it: ${resting.join(", ")}.` : "") + " Send the work back, or undo it.";
   };
   // One cause gets one decision, wherever the command is used: a condition, a claim or a behavior.
   const explained = (command: string | undefined, evidence: ReportEvidence): ReportEvidence => {
     const result = regression.originalTests.find((item) => item.command === command);
-    const decision = (result && commandDecision(result)) ?? (command && evidence.status === "failed" ? failure(command) : undefined);
+    const decision = (result && (result.status === "failed" ? brokenDecision(regression, result.command, look) : commandDecision(result))) ?? (command && evidence.status === "failed" ? failure(command) : undefined);
     return decision && !evidence.decision && evidence.status !== "passed" ? { ...evidence, decision } : evidence;
   };
 
@@ -367,7 +367,7 @@ export async function createReport(
     policy: change && policyEvidence(config, recorded, change, allowedDependencyFiles),
     dependencies: change && await dependencyItems(root, task, change),
     behaviorsOnUsersWord: regression.behaviors.filter((item) => item.onUsersWord && item.status === "passed").map((item) => item.text),
-    behaviors: regression.behaviors.map(({ text, status, detail, decision }) => {
+    behaviors: regression.behaviors.map(({ text, status, detail, decision, brokenBy }) => {
       // A failed command or claim disproves a behavior. Only its original test can show that it was kept.
       const present = behaviorEvidence(task, text, delivered);
       const command = task.behaviorTests?.find((item) => item.behavior === text)?.command;
@@ -376,7 +376,7 @@ export async function createReport(
         evidence: present.status === "failed"
           ? explained(command, present)
           // The command itself passed, so a failure here comes from the original tests and keeps its own words.
-          : status === "failed" ? { status, detail } : explained(command, { status, detail, ...(decision ? { decision } : {}) })
+          : status === "failed" ? { status, detail, ...(brokenBy === undefined ? {} : { decision: brokenDecision(regression, brokenBy, look) }) } : explained(command, { status, detail, ...(decision ? { decision } : {}) })
       };
     }),
     claims: task.claims?.map((claim) => ({ text: claim.text, evidence: explained(claim.command, claimEvidence(task, claim, delivered)) })),

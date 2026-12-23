@@ -202,7 +202,7 @@ describe("contract record", () => {
     expect((await report(id)).answers.decisions.join("\n")).not.toContain("riskier");
     await write("src/auth/reset.js", "x\n");
     const decisions = (await report(id)).answers.decisions.join("\n");
-    expect(decisions).toContain("outside the scope: other.js");
+    expect(decisions).toContain("files you did not allow: other.js");
     expect(decisions).toContain("riskier than this project allows (CRITICAL, allowed MEDIUM)");
   });
 
@@ -230,7 +230,7 @@ describe("contract record", () => {
 
     const file = path.join(root, "AGENT_TASKS.md");
     await fs.writeFile(file, (await fs.readFile(file, "utf8")).replace("the form loads it", "approved by the user"));
-    expect((await report(id)).answers.conditions.failed).toContain("Task record is the one you approved");
+    expect((await report(id)).answers.conditions.failed).toContain("The task is the one you approved");
   });
 
   it.each([["--behavior-test", "2: a.test.js"], ["--behavior-command", "1: 5"]])("rejects %s %s", async (option, value) => {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The report is written for people who do not know AgentShield. It starts with the verdict in one sentence, the steps to take, and short answers with Yes, No or Not known. Points that do not change the verdict stand apart, and the evidence comes last. One cause gives one step. The rules for the verdict are the same.
+- `combine`, `premerge`, `undo-plan` and `check` use plainer words too. `check` no longer suggests a command that would overwrite an existing `.env`.
+- JSON output adds `answers.hints`. The wording of titles, details and decisions changed, so scripts should use `id` and `status`.
+- The README explains every command with an example, and how to read the report.
 - `start` and `task create` record the installed packages in `node_modules` and Python environments. `report` compares them, and a change that no dependency file explains gives `insufficient_evidence`. Tasks created by an older version have no record; the report says so.
 - Changed code that looks at whether a test is running, such as `"pytest" in sys.modules` or `NODE_ENV === "test"`, gives `insufficient_evidence`. New option `--allow-test-check "<file>: <reason>"`.
 - A package that changed Python code imports for the first time but that no dependency file lists gives `insufficient_evidence`.

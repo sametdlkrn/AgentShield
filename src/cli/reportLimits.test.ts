@@ -108,7 +108,7 @@ describe("accepting only what was shown", () => {
     const code = await doTask(() => write("src/price.js", bad), { accept: ["node build.js"] });
     const { report: result, exitCode } = await report(code);
     expect(exitCode).toBe(1);
-    expect(result.answers.conditions.missing).toEqual(["Tests from the start of the task pass on the present code: node build.js"]);
+    expect(result.answers.conditions.missing).toEqual(["The tests from before the task still pass: node build.js"]);
   });
 
   it("accepts a link to a build next to the tests, and says that no test was seen", async () => {
@@ -116,8 +116,8 @@ describe("accepting only what was shown", () => {
     const { report: result, exitCode } = await report(code);
     expect(result.missingEvidence).toEqual([]);
     expect(exitCode).toBe(0);
-    expect(result.answers.conditions.met).toContain("Command passes on the present code, without running a test: node build.js");
-    expect(result.notCovered.join("\n")).toContain("Whether the linked command really tests this: Totals stay correct.");
+    expect(result.answers.conditions.met).toContain("The command passes, without running a test: node build.js");
+    expect(result.notCovered.join("\n")).toContain("Whether the command you linked really tests this: Totals stay correct.");
   });
 });
 
@@ -126,10 +126,10 @@ describe("what a verdict does not cover", () => {
     const code = await doTask(() => write("src/price.js", good), { claim: "1: The payment system is secure" });
     const { output, exitCode } = await cli("report", "--require-accepted", "--approved", code);
     expect(exitCode).toBe(0);
-    expect(output.indexOf("does not read or judge the text of a claim")).toBeLessThan(output.indexOf("## What do you need to decide?"));
-    expect(output).toContain("- The linked command passed. The text of the claim was not checked (1):\n  - The payment system is secure");
-    expect(output).toContain("  - Command linked to the claim \"The payment system is secure\"");
-    expect(output).not.toMatch(/^ {2}- The payment system is secure\n(.*\n)*## Which files/m);
+    expect(output.indexOf("does not read or judge the text of a claim")).toBeLessThan(output.indexOf("## What to do now"));
+    expect(output).toContain("**Yes.** \"The payment system is secure\" (only the command was checked, not the words)");
+    expect(output).toContain("| Passed | Command behind the claim \"The payment system is secure\" |");
+    expect(output).not.toContain("| Passed | The payment system is secure |");
   });
 
   it("separates a report that skipped ignored files from one that compared them", async () => {
@@ -165,9 +165,10 @@ describe("a rejected change", () => {
     });
     const { report: result, exitCode } = await report(code);
     expect(exitCode).toBe(2);
-    const about = result.answers.decisions.filter((item: string) => item.startsWith("Send the work back"));
-    expect(about).toEqual([`Send the work back, or undo it: "${TEST}" fails on the delivered code (exit 1). Its output names what failed. `
-      + "Changed files to look at: src/old.js, src/price.js. Not shown because of this: \"Totals stay correct\", the claim \"All tests pass\"."]);
+    const about = result.answers.decisions.filter((item: string) => item.includes("Send the work back"));
+    expect(about).toEqual(["Something that worked before is now broken: Totals stay correct. The tests from before the task pass with the old code "
+      + `and fail with the new code ("${TEST}"). Look here first: src/old.js, src/price.js. Send the work back. Only if you wanted this to change, `
+      + "create the task again with --replaces <approval code> and name each changed test file itself in --files."]);
   });
 
   it("names the files that make a change too risky", async () => {

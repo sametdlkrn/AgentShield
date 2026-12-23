@@ -208,7 +208,7 @@ describe("decision report", () => {
     await write(".env", "SECRET=2\n");
     const rejected = await report();
     expect(rejected.exitCode).toBe(2);
-    expect(rejected.output).toContain("Outside scope: .env");
+    expect(rejected.output).toContain("Not allowed by the task: .env");
 
     const skipped = await report("--skip-ignored-files");
     expect(skipped.exitCode).toBe(0);

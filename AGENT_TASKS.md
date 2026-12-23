@@ -633,4 +633,51 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/core/untestedLines.test.ts
   - src/git/lineChanges.ts
 
+### TASK-20261223180516
+- Agent: agent
+- Status: completed
+- Scope: Make reports and README easy to understand
+- Summary: 
+- Base Commit: c07f6be4f38a628d2d25d338e74f1747e679f6b7
+- Contract Digest: sha256:3f10bf480d43892ea52743e7070666fd8eb1c72c69cc9932741af1f82d3aeaaf
+- Ignored Files Digest: none
+- Packages Digest: sha256:7f998546c2077d184cd9e69f4c3933246cb1646aad78affc634a373c468a8eb3
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands keep working
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-23T18:06:41.773Z on sha256:39fc22488b2d350106dea04526deba9c2937041bbac2008c062f1c291ecd8315: npm run build
+  - 2: exit 0 at 2026-12-23T18:27:48.064Z on sha256:39fc22488b2d350106dea04526deba9c2937041bbac2008c062f1c291ecd8315: npm test
+- Allowed Files:
+  - CHANGELOG.md
+  - README.md
+  - src/cli/approval.test.ts
+  - src/cli/evidence.test.ts
+  - src/cli/ignoredFiles.test.ts
+  - src/cli/index.test.ts
+  - src/cli/index.ts
+  - src/cli/output.ts
+  - src/cli/regression.test.ts
+  - src/cli/report.test.ts
+  - src/cli/reportLimits.test.ts
+  - src/core/combination.ts
+  - src/core/installedPackages.ts
+  - src/core/premerge.ts
+  - src/core/pythonImports.ts
+  - src/core/regression.ts
+  - src/core/report.test.ts
+  - src/core/report.ts
+  - src/core/reportCollector.ts
+  - src/core/reportMarkdown.ts
+  - src/core/testChecks.ts
+  - src/core/undoReport.ts
+  - src/core/unnoticedChanges.ts
+
 <!-- AGENTSHIELD_TASKS_END -->

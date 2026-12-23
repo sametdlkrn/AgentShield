@@ -196,7 +196,7 @@ export async function comparePackages(root: string, task: AgentTask, files: Chan
       ? check("missing", `Changed since the task started: ${listed(open)}. No dependency file explains it.`,
         `Installed packages changed during the task: ${listed(open)}. The commands ran with them, so a passing result may not be real. `
         + "Install the packages again, for example with npm ci or in a new .venv, then run this report again. "
-        + "If you expect the change, create a new task with --replaces <approval code> and name the folder in --files, for example \"node_modules/.prisma/**\".")
+        + "If you expect the change, create the task again with --replaces <approval code> and name the folder in --files, for example \"node_modules/.prisma/**\".")
       : check("passed", `${after.size} package(s) and start scripts compared.`
         + (allowed.length ? ` You allowed changes in: ${listed(allowed)}.` : ""))
   };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildReport, renderReportMarkdown, ReportInput } from "./report";
+import { buildReport, ReportInput } from "./report";
+import { renderReportMarkdown } from "./reportMarkdown";
 import { ChangedFile } from "./types";
 
 const changed = (path: string): ChangedFile => ({ path, status: "M", additions: 2, deletions: 1, isDeleted: false });
@@ -71,7 +72,7 @@ describe("decision report", () => {
     const report = buildReport(input);
     expect(report.verdict).toBe("insufficient_evidence");
     expect(report.missingEvidence).toHaveLength(1);
-    expect(renderReportMarkdown(report)).toContain("| Missing evidence |");
+    expect(renderReportMarkdown(report)).toContain("| Not known |");
   });
 
   it.each([[[]], [["**"]], [["**/*"]]])("does not treat allowed files %j as a scope", (allowedFiles) => {
@@ -93,7 +94,7 @@ describe("decision report", () => {
     const report = buildReport(input);
     expect(report.verdict).toBe("rejected");
     expect(report.missingEvidence).toHaveLength(1);
-    expect(renderReportMarkdown(report)).toContain("- Not shown (1):");
+    expect(renderReportMarkdown(report)).toContain("and the result of 1 is not known");
   });
 
   it("answers the user's questions, with the agent's reasons marked as unverified", () => {
@@ -113,11 +114,11 @@ describe("decision report", () => {
     ]);
     expect(report.verdict).toBe("rejected");
     expect(report.answers.claims).toEqual({ proven: ["Tests pass"], disproven: [], unproven: ["Docs updated"] });
-    expect(report.answers.decisions[0]).toContain("Keep or undo the changes outside the scope: src/ui/button.ts, src/auth/session.ts");
+    expect(report.answers.decisions[0]).toContain("files you did not allow: src/ui/button.ts, src/auth/session.ts");
     const markdown = renderReportMarkdown(report);
     expect(markdown).toContain("AgentShield has not verified them.");
-    expect(markdown).toContain("| src/auth/session.ts | Outside the task scope | None given |");
-    expect(markdown).toContain("| npm test | No, or not shown | 0 |");
+    expect(markdown).toContain("| src/auth/session.ts | Outside the task | None given |");
+    expect(markdown).toContain("| npm test | Passed | No, or not known | 2026-01-01 00:00 UTC |");
   });
 
   it("counts added checks toward the verdict, and added points only as decisions", () => {
@@ -129,6 +130,23 @@ describe("decision report", () => {
     const report = buildReport(input);
     expect(report.verdict).toBe("rejected");
     expect(report.answers.decisions[0]).toContain("Tests kept");
+  });
+
+  it("says first what to do, and keeps points without effect on the verdict apart", () => {
+    const input = completeInput();
+    input.extraDecisions = ["A test became shorter."];
+    const accepted = renderReportMarkdown(buildReport(input));
+    expect(accepted).toContain("## What to do now\n\n1. Read the change yourself");
+    expect(accepted).toContain("These points do not change the verdict.\n\n- A test became shorter.");
+    expect(accepted).toContain("- Does what you wanted to keep still work? **Yes.** Timeout stays 30s\n");
+
+    input.behaviors![0].evidence = { status: "failed", detail: "npm test exited 1" };
+    delete input.policy;
+    const rejected = renderReportMarkdown(buildReport(input));
+    expect(rejected).toContain("Do not merge this work yet. 1 of 10 checks failed, and the result of 1 is not known.");
+    expect(rejected).toContain("- Does what you wanted to keep still work? **No.** Timeout stays 30s\n");
+    expect(rejected).toContain("- Is the change within the risk this project allows? **Not known.** The risk check did not run\n");
+    expect(rejected.indexOf("## What to do now")).toBeLessThan(rejected.indexOf("## What this verdict does not tell you"));
   });
 
   it("does not let recorded text forge report lines", () => {
