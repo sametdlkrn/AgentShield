@@ -227,6 +227,6 @@ export function unnoticedRows({ changes }: UnnoticedChanges): string[][] {
 export function unnoticedDecisions({ changes }: UnnoticedChanges): string[] {
   return changes.length
     ? [`No test notices ${changes.length} of the changes: ${changes.slice(0, 5).map((change) => `${change.file} (line ${lineRange(change)})`).join("; ")}${changes.length > 5 ? "; ..." : ""}. `
-      + "With the old code put back there, every command still passes. In a pure refactoring that is expected. Otherwise check these lines yourself, or ask for a test."]
+      + "With the old code put back there, every command still passes. If the change was only meant to tidy up the code, that is expected. Otherwise check these lines yourself, or ask for a test."]
     : [];
 }

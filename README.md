@@ -12,7 +12,7 @@ It works in three steps:
 2. **The agent works** as usual. AgentShield works with any coding agent, because it looks at the files in git and not at the agent.
 3. **After the work**, AgentShield compares the result with what you wrote down, runs your commands itself, and gives one verdict: `ACCEPTED`, `REJECTED` or `INSUFFICIENT EVIDENCE`, with the reasons.
 
-**Contents:** [Install](#install) · [Try it](#try-it-in-a-few-minutes) · [Use it in your project](#use-it-in-your-project) · [Can you trust it?](#can-you-trust-it) · [Problems](#if-something-goes-wrong) · [Reference](#reference)
+**Contents:** [Install](#install) · [Try it](#try-it-in-a-few-minutes) · [Use it in your project](#use-it-in-your-project) · [Read the report](#how-to-read-the-report) · [Commands](#every-command-with-an-example) · [Can you trust it?](#can-you-trust-it) · [Problems](#if-something-goes-wrong) · [Reference](#reference)
 
 ## Install
 
@@ -75,14 +75,25 @@ agentshield finish --no-push --claim "1: All tests pass"
 agentshield report --require-accepted --approved 7KQ2-9XWM-4T8C-P13N
 ```
 
-The report includes these lines. They are copied from a run of version 0.5.0 and shortened where you see `[...]`:
+The report starts like this. The lines are copied from a real run and shortened where you see `[...]`:
 
 ```text
 **Verdict: REJECTED**
 
-1. Send the work back, or undo it: Totals stay correct. [...] The tests from the start
-   of the task pass on the original code and fail on the present code (exit 1, twice). [...]
-3. Suspected only, look at it yourself: price.test.js: Test "adds the prices" was edited.
+Do not merge this work yet. 2 of 12 checks failed.
+
+## What to do now
+
+1. Something that worked before is now broken: Totals stay correct. The tests from before
+   the task pass with the old code and fail with the new code ("node --test").
+   Look here first: price.js. Send the work back. [...]
+
+## Short answers
+
+- Did the agent change only files you allowed? **Yes.** 2 files changed.
+- Does what you wanted to keep still work? **No.** Totals stay correct
+- Do the commands you chose pass? **Yes.** node --test
+[...]
 ```
 
 The agent's claim was true: all tests passed. The work was still wrong. AgentShield noticed because it also ran the original test.
@@ -120,6 +131,115 @@ You can give every part in the command, as in the example above. `start` asks on
 - `finish --yes` commits and pushes without asking.
 - If you answer no or the push fails, run `finish` again. The tests are not repeated while the code is the same.
 
+## How to read the report
+
+The report starts with what you need and ends with the proof. You can stop reading as soon as you know enough.
+
+| Part | What it tells you |
+| --- | --- |
+| **Verdict** | Whether the work passed, and in one sentence what that means for you. |
+| **What to do now** | The steps for you, in order. |
+| **Short answers** | Yes, No or Not known, for questions such as "Did the agent change only files you allowed?" Yes is always the good answer. |
+| **Worth a look** | Points that do not change the verdict, such as a test that was edited. |
+| **What this verdict does not tell you** | Things AgentShield did not or cannot check. After `ACCEPTED` this comes first. |
+| **Details** | Every command, changed file and check behind the answers. |
+
+"Not known" does not mean that something is wrong. It means that nothing shows that it is right, for example because no test covers it.
+
+## Every command, with an example
+
+Most people need only the first three. Every example is one line, so it works in PowerShell too. Replace the names and the code `7KQ2-9XWM-4T8C-P13N` with your own. `<taskId>` is a name such as `TASK-20261223174236`, which `agentshield task list` shows. `agentshield <command> --help` lists all options.
+
+### For every task
+
+**`start`** writes down the task before the agent begins, creates a branch, and shows your approval code. Without options it asks you for each part.
+
+```bash
+agentshield start feature/login --scope "Add a login form" --files "src/login/**" --preserve "Logout still works" --accept "npm test" --behavior-command "1: 1"
+```
+
+This means: the agent may change only `src/login`, logging out must still work, and `npm test` must pass and shows both.
+
+**`finish`** is for when the agent says it is done. It checks which files changed, runs your commands, and asks before it commits and pushes.
+
+```bash
+agentshield finish --claim "1: All tests pass"
+```
+
+The claim is what the agent says. The `1` names your first command as the one that shows it. If the agent changed a file you did not allow, `finish` stops with `Not finished. Nothing was committed.` and names the file.
+
+**`report`** gives the verdict. It runs your commands again and also uses the tests from before the task.
+
+```bash
+agentshield report --require-accepted --approved 7KQ2-9XWM-4T8C-P13N
+```
+
+Add `--out ../reports` to save the report as files. [How to read the report](#how-to-read-the-report) explains the result.
+
+### A quick look while the agent works
+
+**`check`** shows how risky the present changes are and which files are outside the task. It runs no tests and changes nothing.
+
+```bash
+agentshield check
+```
+
+```text
+MEDIUM RISK (30/100)
+1 changed file(s) that the task does not allow.
+- File that the task does not allow: notes.txt
+```
+
+**`explain`** shows only the reasons for that risk and what you can do: `agentshield explain`
+
+**`protected`** lists only changes in protected files, such as `.env`: `agentshield protected`
+
+**`revert-unrelated`** takes back edits to files outside the task. It lists the files and waits until you type `yes`. Edits that are not committed are lost for good. New files stay.
+
+```bash
+agentshield revert-unrelated
+```
+
+### Several branches, and undoing work
+
+**`combine`** answers: do these finished branches still work when they are merged together? It tries this in a temporary copy.
+
+```bash
+agentshield combine feature/login feature/tax --into origin/main --approved <code of the first task> --approved <code of the second task>
+```
+
+**`premerge`** asks the same for one branch and each other open branch, and finds those by itself. `approvals.txt` holds one line per branch: its name, a space, and its approval code.
+
+```bash
+agentshield premerge feature/login --into origin/main --approvals approvals.txt
+```
+
+**`undo-plan`** answers: can I take back this one task without breaking the others? It only tries it in a copy. When it works, you get the commands to run yourself.
+
+```bash
+agentshield undo-plan <taskId> --from origin/main
+```
+
+### The single steps behind start and finish
+
+You need these only to change a task or to work without `start` and `finish`.
+
+| Command | What it does | Example |
+| --- | --- | --- |
+| `task list` | Shows all tasks, their limits and their names | `agentshield task list` |
+| `task create` | Records a task without creating a branch. With `--replaces` it changes a task, for example to allow one more file | See [Task contracts](#task-contracts) |
+| `task complete` | Runs the commands of a task and closes it, without a commit | `agentshield task complete <taskId> --claim "1: All tests pass"` |
+| `task resolve` | Settles a merge conflict in `AGENT_TASKS.md` by keeping the tasks of both branches | `agentshield task resolve` |
+
+### Setup and project notes
+
+| Command | What it does | Example |
+| --- | --- | --- |
+| `init` | Creates the settings file, a task file and a project summary. You need it only to change the defaults | `agentshield init` |
+| `doctor` | Shows whether git, the settings and the files are in place | `agentshield doctor` |
+| `scan`, `update-context` | Both write a fresh project summary for agents to `AGENT_CONTEXT.md` | `agentshield scan` |
+| `analyze --ai` | An older, simpler risk check in Python. Despite its name, it uses fixed rules and no AI model | `agentshield analyze --ai` |
+
 ## Can you trust it?
 
 **What you can check**
@@ -151,20 +271,7 @@ Anything else: [open an issue](https://github.com/sametdlkrn/AgentShield/issues)
 
 ## Reference
 
-The rest of this page describes every feature in detail. You do not need it to get started.
-
-| Command | What it does |
-| --- | --- |
-| `start`, `finish`, `report` | The daily steps described above |
-| `check`, `explain` | Show the risk of the present changes; `check --fail-on-risk` sets an exit code for scripts |
-| `task create`, `complete`, `list`, `resolve` | The single steps behind `start` and `finish` |
-| `combine`, `premerge` | Test [several branches](#several-agents-at-once) together before you merge |
-| `undo-plan` | Shows whether [one task can be undone](#undoing-one-agents-work) |
-| `revert-unrelated` | Discards uncommitted edits outside the task, after you confirm |
-| `init`, `scan`, `update-context`, `doctor` | Create the settings and context files, and check the setup |
-| `analyze --ai` | An older, simpler risk check in Python. Despite its name, it uses fixed rules and no AI model |
-
-`agentshield <command> --help` lists all options.
+The rest of this page describes every feature in detail. You do not need it to get started. The commands are explained [above](#every-command-with-an-example).
 
 ### Configuration
 
@@ -279,9 +386,9 @@ What the code does not cover:
 
 ## Decision report
 
-The report opens with the answers to seven questions: what you need to decide, which conditions are met, which files went beyond the contract and why, which of the agent's claims have a passing command, which tests ran on the delivered code, which changed lines no test ran, and which changes no test notices. The evidence follows below. In JSON the answers are under `answers`.
+[How to read the report](#how-to-read-the-report) explains its parts. This section describes the rules behind them. In JSON the steps and answers are under `answers`; `answers.hints` holds the points that do not change the verdict.
 
-Directly under the verdict, the report lists what the verdict does not cover: skipped or unchecked files, changed code that no test ran, a behavior that rests only on your choice of command, and the text of the agent's claims. In JSON this list is `notCovered`. It does not change the verdict.
+The part "What this verdict does not tell you" lists skipped or unchecked files, changed code that no test ran, a behavior that rests only on your choice of command, and the text of the agent's claims. In JSON this list is `notCovered`. It does not change the verdict.
 
 ```bash
 agentshield report <taskId>
@@ -331,8 +438,8 @@ When no existing test, helper or test setting changed, the normal run already co
 | Result | Meaning |
 | --- | --- |
 | Certain, fails the report | An original test fails on the present code. A test was removed, skipped, or pushed aside by `it.only`. |
-| Suspected, listed for you | A test has fewer assertions or was edited, shared setup changed, or a helper, snapshot or test setting changed. There is a new `conftest.py` or `__mocks__` file. This does not affect the verdict. |
-| Missing evidence | The behavior has no linked test, the test was already skipped, no command runs it, the linked command does not look at the code, a test command passes although its tests fail, or the original tests cannot run in the copy. |
+| Worth a look | A test has fewer assertions or was edited, shared setup changed, or a helper, snapshot or test setting changed. There is a new `conftest.py` or `__mocks__` file. This does not affect the verdict. |
+| Not known | The behavior has no linked test, the test was already skipped, no command runs it, the linked command does not look at the code, a test command passes although its tests fail, or the original tests cannot run in the copy. |
 
 ```bash
 agentshield task create --agent codex --scope "Password reset" --files "src/auth/**" \
@@ -402,9 +509,9 @@ It merges the committed work into a temporary copy and runs the acceptance comma
 
 | Result | Meaning |
 | --- | --- |
-| Certain, `CONFLICT`, exit code `2` | Git cannot merge the branches. A command passes with its own branch alone and fails twice on the combined code. One branch removes or skips a test linked to another task's behavior. |
-| Not shown, `INSUFFICIENT EVIDENCE`, exit code `1` | A branch has no approved task, a behavior has no linked test, a command fails on its own branch too, or there is uncommitted work. Another branch changes dependencies, which the copy may lack. |
-| Suspected, listed for you | Two branches changed different places in one file, or one uses a JavaScript or TypeScript file that another changed. This does not affect the verdict. |
+| Problems, `CONFLICT`, exit code `2` | Git cannot merge the branches. A command passes with its own branch alone and fails twice on the combined code. One branch removes or skips a test linked to another task's behavior. |
+| Not known, `INSUFFICIENT EVIDENCE`, exit code `1` | A branch has no approved task, a behavior has no linked test, a command fails on its own branch too, or there is uncommitted work. Another branch changes dependencies, which the copy may lack. |
+| Worth a look | Two branches changed different places in one file, or one uses a JavaScript or TypeScript file that another changed. This does not affect the verdict. |
 | `COMPATIBLE`, exit code `0` | Every command passes on the combined code. |
 
 `COMPATIBLE` covers only what the commands test, and does not replace the report of each task. Needs Git 2.38 or newer. The limits of [temporary copies](#existing-behavior) apply here too.
@@ -455,7 +562,7 @@ It finds the commits that brought the task, undoes them in a temporary copy, and
 | `BREAKS OTHER WORK` | `2` | A command of another task passes now and fails twice after the undo, that task loses its only linked test, or an open branch no longer merges or would bring the undone work back. |
 | `CANNOT BE UNDONE ON ITS OWN` | `2` | Later work changed the same or neighboring lines, or the same merge also brought another task. |
 
-Files that the undo and later work both changed in different places are listed as suspicions. They do not affect the verdict.
+Files that the undo and later work both changed in different places are listed under "Worth a look". They do not affect the verdict.
 
 - **Finding the work.** A task merged with a pull request is one merge or squash commit, which is certain. For commits made directly on the branch, AgentShield lists those that may belong to the task and asks you to name them all with `--commit`.
 - **Tasks that belong together**, for example after `--replaces`, are undone together with `--also <taskId>`.

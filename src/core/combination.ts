@@ -272,9 +272,9 @@ export function combinationExitCode({ verdict }: Pick<Combination, "verdict">): 
 }
 
 const VERDICTS: Record<CombinationVerdict, [label: string, advice: string]> = {
-  compatible: ["COMPATIBLE", "Nothing these tasks test breaks when the branches are merged. Each branch still needs its own report."],
+  compatible: ["COMPATIBLE", "The branches work together, as far as the commands of these tasks test it. Each branch still needs its own report."],
   conflict: ["CONFLICT", "Do not merge all of these branches as they are. Merge one, bring the others up to date with it, and have the failures below fixed there."],
-  insufficient_evidence: ["INSUFFICIENT EVIDENCE", "No conflict was shown, but the points below were not tested."]
+  insufficient_evidence: ["INSUFFICIENT EVIDENCE", "No conflict was found, but nobody knows yet whether the branches work together. Settle the points under \"Not known\", then run this again."]
 };
 
 export function renderCombination(result: Combination): string {
@@ -285,7 +285,7 @@ export function renderCombination(result: Combination): string {
   };
   const list = (title: string, items: string[]) => (items.length ? ["", `## ${title}`, "", ...items.map((item) => `- ${inline(item)}`)] : []);
   return `${[
-    "# Combined result",
+    "# Do these branches work together?",
     "",
     `**Verdict: ${label}**`,
     "",
@@ -293,10 +293,10 @@ export function renderCombination(result: Combination): string {
     "",
     ...result.branches.map((branch) => `- ${inline(branch.name)} at ${branch.commit.slice(0, 12)}: ${branch.files.length} file(s) changed`),
     `- Merged into ${inline(result.into.name)} at ${result.into.commit.slice(0, 12)}, in a temporary copy`,
-    ...section("Certain: broken by the combination", "failed"),
-    ...section("Not shown", "missing"),
-    ...list("Suspected only, look at these yourself", result.suspicions),
-    ...section("Holds on the combined code", "passed"),
+    ...section("Problems: these break when the branches are merged", "failed"),
+    ...section("Not known", "missing"),
+    ...list("Worth a look (does not change the verdict)", result.suspicions),
+    ...section("Works on the merged code", "passed"),
     ...list("Good to know", result.notes)
   ].join("\n")}\n`;
 }

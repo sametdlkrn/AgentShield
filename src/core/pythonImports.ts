@@ -116,7 +116,7 @@ export async function compareImports(root: string, task: AgentTask, changedPaths
             decision: `The changed code needs ${names}, which works here only because it is installed. In a clean installation the program stops at the import. ${describe(open)}. `
               + (manifests.length
                 ? `Have it removed, or have ${names} added to ${manifests.find((file) => !/dev|test/i.test(file)) ?? manifests[0]}.`
-                : `Have it removed, or create a new task with --replaces <approval code> and --allow-dependency "${nameOf(open[0])}: <reason>".`)
+                : `Have it removed, or create the task again with --replaces <approval code> and --allow-dependency "${nameOf(open[0])}: <reason>".`)
           }
           : { status: "passed", detail: `You allowed it. ${describe(found)}.` })
       }

@@ -2,8 +2,8 @@ import { AgentTask, ChangedFile, StatedReason } from "./types";
 import { matchesAnyPath, matchesPath } from "./pathMatcher";
 import { ownFiles } from "./ownFiles";
 import { isTestRelated } from "./testFiles";
-import { UnnoticedChanges, unnoticedDecisions, unnoticedRows } from "./unnoticedChanges";
-import { UntestedLines, untestedDecisions, untestedRows } from "./untestedLines";
+import { UnnoticedChanges, unnoticedDecisions } from "./unnoticedChanges";
+import { UntestedLines, untestedDecisions } from "./untestedLines";
 
 export const REPORT_SCHEMA_VERSION = 1;
 
@@ -107,6 +107,8 @@ export interface ReportAnswers {
   /** Null when nobody looked for them. */
   unnoticedChanges: UnnoticedChanges | null;
   decisions: string[];
+  /** Those of the decisions that do not affect the verdict. */
+  hints: string[];
 }
 
 export interface DecisionReport {
@@ -160,7 +162,7 @@ function scopeExceptions(input: ReportInput): ScopeException[] {
   });
 }
 
-const REPLACE_TASK = "create a new task with --replaces <approval code>";
+const REPLACE_TASK = "create the task again with --replaces <approval code>";
 
 function scopeChecks(input: ReportInput): ReportCheck[] {
   const { allowedFiles } = input.task;
@@ -168,19 +170,19 @@ function scopeChecks(input: ReportInput): ReportCheck[] {
   const checks: ReportCheck[] = [{
     id: "scope.record",
     section: "scope",
-    title: "Task record is the one you approved",
+    title: "The task is the one you approved",
     ...input.record
   }, {
     id: "scope.defined",
     section: "scope",
-    title: "Task limits which files may change",
+    title: "The task limits which files may change",
     status: bounded ? "passed" : "missing",
     detail: bounded
       ? `Allowed: ${allowedFiles.join(", ")}`
       : allowedFiles.length
         ? `"${allowedFiles.find(isUnbounded)}" allows every file, so it sets no limit.`
         : "The task record lists no allowed files.",
-    decision: `Decide which files the agent may change, then ${REPLACE_TASK} and list them in --files.`
+    decision: `The task does not limit which files the agent may change. Decide which ones, then ${REPLACE_TASK} and list them in --files.`
   }];
 
   if (!input.change) {
@@ -193,10 +195,10 @@ function scopeChecks(input: ReportInput): ReportCheck[] {
     checks.push({
       id: "scope.respected",
       section: "scope",
-      title: "Every changed file is inside the task scope",
+      title: "Only files the task allows were changed",
       status: outside.length ? "failed" : "passed",
-      detail: outside.length ? `Outside scope: ${outside.join(", ")}` : `${files.length} changed file(s) checked.`,
-      decision: `Keep or undo the changes outside the scope: ${outside.join(", ")}. To keep them, ${REPLACE_TASK} and add these files to --files.`
+      detail: outside.length ? `Not allowed by the task: ${outside.join(", ")}.` : `${files.length} changed file(s) checked.`,
+      decision: `The agent changed files you did not allow: ${outside.join(", ")}. Undo these changes. If you want to keep them, ${REPLACE_TASK} and add these files to --files.`
     });
   }
 
@@ -205,17 +207,17 @@ function scopeChecks(input: ReportInput): ReportCheck[] {
   checks.push({
     id: "scope.protected",
     section: "scope",
-    title: "No protected file changed without explicit permission",
+    title: "No protected file changed without your permission",
     status: unapproved.length ? "failed" : "passed",
     detail: unapproved.length
-      ? `Changed without explicit permission: ${unapproved.join(", ")}`
+      ? `Protected files that changed although the task does not name them: ${unapproved.join(", ")}.`
       : `${input.protectedPaths.length} protected path(s) checked.`,
-    decision: `Keep or undo the changes to protected files: ${unapproved.join(", ")}. To keep them, ${REPLACE_TASK} and name each file in --files.`
+    decision: `The agent changed protected files: ${unapproved.join(", ")}. Undo these changes. If you want to keep them, ${REPLACE_TASK} and name each file in --files.`
   });
   checks.push({
     id: "scope.policy",
     section: "scope",
-    title: "Change is within the project's risk policy",
+    title: "The change is within the risk this project allows",
     ...(input.policy ?? { status: "missing", detail: "The risk check did not run." })
   });
   return checks;
@@ -230,13 +232,13 @@ function dependencyChecks(input: ReportInput): ReportCheck[] {
     return [{
       id: "dependencies.none",
       section,
-      title: "No dependency was added without your permission",
+      title: "No package was added without your permission",
       ...(input.dependencies
-        ? { status: "passed", detail: "No added dependency found." }
-        : { status: "missing", detail: "Dependencies were not compared." })
+        ? { status: "passed", detail: "No added package found." }
+        : { status: "missing", detail: "The packages were not compared." })
     }];
   }
-  return itemChecks(section, input.dependencies, "", "");
+  return itemChecks(section, input.dependencies, "", "", "");
 }
 
 function changeChecks(input: ReportInput): ReportCheck[] {
@@ -245,9 +247,9 @@ function changeChecks(input: ReportInput): ReportCheck[] {
     return [{
       id: "change.measured",
       section: "change",
-      title: "Change is measured from the task's starting commit",
+      title: "The changes since the start of the task were found",
       status: "missing",
-      detail: input.changeMissingReason ?? "The task record holds no starting commit."
+      detail: input.changeMissingReason ?? "The task record holds no starting commit, so nobody can say what changed."
     }];
   }
   const unrecorded = !change.ignoredFilesChecked && !change.ignoredFilesSkipped;
@@ -256,11 +258,11 @@ function changeChecks(input: ReportInput): ReportCheck[] {
   return [{
     id: "change.measured",
     section: "change",
-    title: "Change is measured from the task's starting commit",
+    title: "The changes since the start of the task were found",
     status: change.files.length ? "passed" : "missing",
     detail: change.files.length
-      ? `${change.files.length} file(s) changed since ${change.baseCommit.slice(0, 12)}, ${uncommitted} of them with uncommitted changes. HEAD is ${change.headCommit.slice(0, 12)}.${ignoredNote}`
-      : `No file changed since ${change.baseCommit.slice(0, 12)}, so there is nothing to accept.${ignoredNote}`
+      ? `${change.files.length} file(s) changed since the start of the task (commit ${change.baseCommit.slice(0, 12)}).${uncommitted ? ` ${uncommitted} of them have changes that are not committed yet.` : ""}${ignoredNote}`
+      : `No file changed since the start of the task (commit ${change.baseCommit.slice(0, 12)}), so there is nothing to accept.${ignoredNote}`
   }, ...(unrecorded ? [{
     id: "change.ignored",
     section: "change" as const,
@@ -275,10 +277,11 @@ function itemChecks(
   section: "dependencies" | "behaviors" | "claims" | "acceptance",
   items: ReportItem[] | undefined,
   emptyTitle: string,
-  emptyDetail: string
+  emptyDetail: string,
+  emptyDecision: string
 ): ReportCheck[] {
   if (!items?.length) {
-    return [{ id: `${section}.recorded`, section, title: emptyTitle, status: "missing", detail: emptyDetail }];
+    return [{ id: `${section}.recorded`, section, title: emptyTitle, status: "missing", detail: emptyDetail, decision: emptyDecision }];
   }
   return items.map((item, index) => ({
     id: `${section}.${index + 1}`,
@@ -298,13 +301,13 @@ export function whereToLook(files: ChangedFile[]): string {
   const code = paths.filter((file) => !isTestRelated(file) && !/\.(md|mdx|txt)$/i.test(file));
   const listed = code.length ? code : paths;
   return listed.length
-    ? ` Changed files to look at: ${listed.slice(0, LISTED_FILES).join(", ")}${listed.length > LISTED_FILES ? ` and ${listed.length - LISTED_FILES} more` : ""}.`
+    ? ` Look here first: ${listed.slice(0, LISTED_FILES).join(", ")}${listed.length > LISTED_FILES ? ` and ${listed.length - LISTED_FILES} more` : ""}.`
     : "";
 }
 
 /** A claim is only as true as its command shows, so its text alone must not read as a condition that was met. */
-function conditionTitle(check: ReportCheck): string {
-  return check.id.startsWith("claims.") && check.id !== "claims.recorded" ? `Command linked to the claim "${check.title}"` : check.title;
+export function conditionTitle(check: ReportCheck): string {
+  return check.id.startsWith("claims.") && check.id !== "claims.recorded" ? `Command behind the claim "${check.title}"` : check.title;
 }
 
 /** Points the verdict says nothing about. They stand next to it, so that nobody reads more into it. */
@@ -319,17 +322,17 @@ function notCovered(input: ReportInput): string[] {
       : []),
     ...(outside.length ? [`Changed files that ignorePaths leaves out. Look at them yourself: ${outside.join(", ")}.`] : []),
     ...(input.behaviorsOnUsersWord?.length
-      ? [`Whether the linked command really tests this: ${input.behaviorsOnUsersWord.join("; ")}. AgentShield did not see it run a test.`]
+      ? [`Whether the command you linked really tests this: ${input.behaviorsOnUsersWord.join("; ")}. AgentShield did not see it run a test.`]
       : []),
-    ...(untestedLines?.places.length ? ["Changed code that no test ran. It is listed below."] : []),
-    ...(input.unnoticedChanges?.changes.length ? ["Changes that no test tells apart from the old code. They are listed below."] : []),
+    ...(untestedLines?.places.length ? ["Whether all changed code works. No test ran some of it. It is listed below."] : []),
+    ...(input.unnoticedChanges?.changes.length ? ["Whether every change is right. For some, no test notices the difference to the old code. They are listed below."] : []),
     ...(input.unnoticedChanges?.untried || input.unnoticedChanges?.reason
       ? ["Whether a test notices each change. Not every change was tried, see below."]
       : []),
     ...(unmeasured.length ? [`Whether a test runs the changed code in: ${unmeasured.join(", ")}.`] : []),
     ...(input.alsoNotCovered ?? []),
     ...(backed.length
-      ? ["Whether the agent's claims are true as written. AgentShield knows that the linked command passed. It does not read or judge the text of a claim."]
+      ? ["Whether the agent's words are true. AgentShield only knows that the command behind them passed. It does not read or judge the text of a claim."]
       : [])
   ];
 }
@@ -338,12 +341,14 @@ function decisionFor(check: ReportCheck, look: string): string {
   if (check.decision) return check.decision;
   if (check.status === "failed") {
     return check.section === "claims"
-      ? `The command linked to the agent's claim "${check.title}" failed. Send the work back.${look}`
-      : `Send the work back, or undo it: ${check.title}. ${check.detail}${look}`;
+      ? `The agent says "${check.title}", but the command behind this failed.${look} Send the work back.`
+      : check.section === "behaviors"
+        ? `No longer works: ${check.title}. ${check.detail}${look} Send the work back, or undo it.`
+        : `This check failed: ${check.title}. ${check.detail}${look} Send the work back, or undo it.`;
   }
-  return check.section === "claims" || check.section === "behaviors"
-    ? `Check this yourself, or ask the agent for evidence: ${check.title}`
-    : `Get the missing evidence: ${check.title}. ${check.detail}`;
+  return check.section === "claims"
+    ? `The agent says "${check.title}", but nothing shows it. ${check.detail} Check it yourself, or ask the agent for a test that shows it.`
+    : `Not known: ${check.title}. ${check.detail}`;
 }
 
 function answer(input: ReportInput, checks: ReportCheck[], verdict: Verdict): ReportAnswers {
@@ -354,6 +359,11 @@ function answer(input: ReportInput, checks: ReportCheck[], verdict: Verdict): Re
   // Without a decision of its own, the policy check only repeats what the scope check says.
   const outOfScope = checks.some((check) => check.id === "scope.respected" && check.status === "failed");
   const open = checks.filter((check) => check.status !== "passed" && !(outOfScope && check.id === "scope.policy" && !check.decision));
+  const hints = [
+    ...(input.untestedLines ? untestedDecisions(input.untestedLines) : []),
+    ...(input.unnoticedChanges ? unnoticedDecisions(input.unnoticedChanges) : []),
+    ...(input.extraDecisions ?? [])
+  ];
   return {
     conditions: { met: conditions("passed"), failed: conditions("failed"), missing: conditions("missing") },
     scopeExceptions: scopeExceptions(input),
@@ -364,11 +374,10 @@ function answer(input: ReportInput, checks: ReportCheck[], verdict: Verdict): Re
     decisions: [
       // One cause can leave several checks open. The user decides on it once.
       ...new Set(open.sort((a, b) => Number(b.status === "failed") - Number(a.status === "failed")).map((check) => decisionFor(check, look))),
-      ...(input.untestedLines ? untestedDecisions(input.untestedLines) : []),
-      ...(input.unnoticedChanges ? unnoticedDecisions(input.unnoticedChanges) : []),
-      ...(input.extraDecisions ?? []),
-      ...(verdict === "accepted" ? ["Every check passed. Read above what the verdict does not cover, review the change, and decide whether to merge it."] : [])
-    ]
+      ...hints,
+      ...(verdict === "accepted" ? ["Read the change yourself, then decide whether to merge it."] : [])
+    ],
+    hints
   };
 }
 
@@ -377,12 +386,15 @@ export function buildReport(input: ReportInput): DecisionReport {
     ...scopeChecks(input),
     ...dependencyChecks(input),
     ...changeChecks(input),
-    ...itemChecks("behaviors", input.behaviors, "Preserved behaviors are recorded",
-      "The task record lists no behavior that must be preserved."),
-    ...itemChecks("claims", input.claims, "Completion claims are recorded",
-      "The task record holds no completion claim."),
-    ...itemChecks("acceptance", input.acceptance, "Acceptance commands are recorded",
-      "The task record lists no acceptance command."),
+    ...itemChecks("behaviors", input.behaviors, "The task says what must keep working",
+      "The task does not say what must keep working.",
+      `The task does not say what must keep working. To add it, ${REPLACE_TASK} and add --preserve, linked to a test.`),
+    ...itemChecks("claims", input.claims, "The agent said what is done",
+      "Nobody recorded what the agent says is done.",
+      "Nobody recorded what the agent says is done. Run agentshield finish and add it, for example with --claim \"1: All tests pass\". The number is the command that shows it."),
+    ...itemChecks("acceptance", input.acceptance, "The task names a command that must pass",
+      "The task names no command that must pass.",
+      `The task names no command that must pass, so nothing was tested. To add one, ${REPLACE_TASK} and add --accept, for example with npm test.`),
     ...(input.extraChecks ?? [])
   ].map(({ decision, ...check }): ReportCheck => (decision && check.status !== "passed" ? { ...check, decision } : check));
   const describe = (check: ReportCheck) => `${check.title}: ${check.detail}`;
@@ -407,18 +419,6 @@ export function buildReport(input: ReportInput): DecisionReport {
   };
 }
 
-const verdictLabels: Record<Verdict, string> = {
-  accepted: "ACCEPTED",
-  rejected: "REJECTED",
-  insufficient_evidence: "INSUFFICIENT EVIDENCE"
-};
-
-const statusLabels: Record<CheckStatus, string> = {
-  passed: "Passed",
-  failed: "Failed",
-  missing: "Missing evidence"
-};
-
 /** Task text comes from an agent, so it must not be able to forge headings, rows or markup. */
 export function inline(value: string): string {
   return value
@@ -428,169 +428,7 @@ export function inline(value: string): string {
     .replace(/[\\`*_[\]|]/g, "\\$&");
 }
 
-function table(headers: string[], rows: string[][]): string[] {
-  return [
-    `| ${headers.join(" | ")} |`,
-    `| ${headers.map(() => "---").join(" | ")} |`,
-    ...rows.map((row) => `| ${row.map(inline).join(" | ")} |`)
-  ];
-}
-
-function bullets(label: string, items: string[]): string[] {
-  return items.length ? [`- ${label} (${items.length}):`, ...items.map((item) => `  - ${inline(item)}`)] : [];
-}
-
-function renderAnswers({ conditions, scopeExceptions: exceptions, claims, commandRuns, untestedLines, unnoticedChanges, decisions }: ReportAnswers): string[] {
-  const orNone = (lines: string[], none: string) => (lines.length ? lines : [none]);
-  return [
-    "## What do you need to decide?",
-    "",
-    ...decisions.map((decision, index) => `${index + 1}. ${inline(decision)}`),
-    "",
-    "## Which conditions are met?",
-    "",
-    ...bullets("Not met", conditions.failed),
-    ...bullets("Not shown", conditions.missing),
-    ...bullets("Met", conditions.met),
-    "",
-    "## Which files went beyond the contract, and why?",
-    "",
-    ...(exceptions.length
-      ? [
-        "The reasons are the agent's own words. AgentShield has not verified them.",
-        "",
-        ...table(["File", "Problem", "Reason given by the agent"], exceptions.map((item) => [
-          item.path,
-          item.problem === "protected" ? "Protected, no explicit permission" : "Outside the task scope",
-          item.agentReason ?? "None given"
-        ]))
-      ]
-      : ["None found."]),
-    "",
-    "## Which of the agent's claims have a passing command?",
-    "",
-    ...orNone([
-      ...bullets("The linked command failed", claims.disproven),
-      ...bullets("Nothing shows it", claims.unproven),
-      ...bullets("The linked command passed. The text of the claim was not checked", claims.proven)
-    ], "The agent made no claim."),
-    "",
-    "## Which tests ran on the delivered code?",
-    "",
-    ...(commandRuns.length
-      ? table(["Command", "Ran on this exact code", "Exit code", "Time"], commandRuns.map((run) => [
-        run.command, run.onDeliveredCode ? "Yes" : "No, or not shown", String(run.exitCode ?? "none"), run.ranAt ?? "Never"
-      ]))
-      : ["The task sets no acceptance command."]),
-    "",
-    "## Which changed lines did no test run?",
-    "",
-    ...renderUntestedLines(untestedLines),
-    "",
-    "## Which changes does no test notice?",
-    "",
-    ...renderUnnoticedChanges(unnoticedChanges),
-    ""
-  ];
-}
-
-function renderUntestedLines(lines: UntestedLines | null): string[] {
-  if (!lines) {
-    return ["Not measured."];
-  }
-  const { measured, places, unmeasured, notes } = lines;
-  return [
-    ...(places.length
-      ? [
-        "No acceptance command ran this code, so nothing shows that it works. This does not affect the verdict. Code that runs only in a browser is listed too.",
-        "",
-        ...table(["File", "Line", "Did not run"], untestedRows(lines))
-      ]
-      : measured && !notes.length ? ["None found. A line that ran can still be wrong: a test must also check its result."] : []),
-    ...notes.flatMap((note, index) => [...(places.length || index ? [""] : []), inline(note)]),
-    ...(unmeasured.length
-      ? [...(places.length || notes.length ? [""] : []), ...bullets("Not measured", unmeasured.map(({ file, reason }) => `${file}: ${reason}.`))]
-      : [])
-  ];
-}
-
-function renderUnnoticedChanges(unnoticed: UnnoticedChanges | null): string[] {
-  if (!unnoticed) {
-    return ["Not tried."];
-  }
-  const { changes, tried, untried, reason } = unnoticed;
-  if (reason) {
-    return [inline(reason)];
-  }
-  if (!tried && !untried) {
-    return ["No change in existing code that could be tried."];
-  }
-  return [
-    ...(changes.length
-      ? [
-        "AgentShield put the old code back at these places, one at a time, and every command still passed. So nobody checked that the new code is right there. In a pure refactoring that is expected. This does not affect the verdict.",
-        "",
-        ...table(["File", "Line", "Before", "Now"], unnoticedRows(unnoticed))
-      ]
-      : tried ? [`None found in ${tried} change(s): with the old code put back, a command failed each time.`] : []),
-    ...(untried ? [...(tried ? [""] : []), `Not tried, because the time was up: ${untried} change(s). Allow more with --try-minutes.`] : [])
-  ];
-}
-
-export function renderReportMarkdown(report: DecisionReport): string {
-  const checkTable = (section: ReportSection) => table(
-    ["Result", "Check", "Evidence"],
-    report.checks
-      .filter((check) => check.section === section)
-      .map((check) => [statusLabels[check.status], check.title, check.detail])
-  );
-
-  const lines = [
-    `# Decision report: ${inline(report.task.id)}`,
-    "",
-    `**Verdict: ${verdictLabels[report.verdict]}**`,
-    "",
-    ...(report.notCovered.length ? ["The verdict does not cover:", "", ...report.notCovered.map((item) => `- ${inline(item)}`), ""] : []),
-    ...renderAnswers(report.answers),
-    "# Evidence",
-    "",
-    `Generated ${report.generatedAt}`,
-    ...(report.change?.contentDigest ? ["", `Delivered code: ${report.change.contentDigest}`] : []),
-    "",
-    "## Scope",
-    "",
-    `- Agent: ${inline(report.task.agentName)}`,
-    `- Task: ${inline(report.task.scope)}`,
-    ...(report.task.summary ? [`- Summary: ${inline(report.task.summary)}`] : []),
-    `- Task status: ${report.task.status}`,
-    "",
-    ...checkTable("scope"),
-    "",
-    "## Dependencies",
-    "",
-    ...checkTable("dependencies"),
-    "",
-    "## Change",
-    "",
-    ...checkTable("change")
-  ];
-
-  if (report.change?.files.length) {
-    lines.push("", ...table(
-      ["File", "Status", "Added", "Deleted"],
-      report.change.files.map((file) => [file.path, file.status, String(file.additions), String(file.deletions)])
-    ));
-  }
-  if (report.change?.uncheckedFiles.length) {
-    lines.push("", `Changed but not checked (ignorePaths or AgentShield's own files): ${report.change.uncheckedFiles.map(inline).join(", ")}`);
-  }
-
-  lines.push("", "## Existing tests", "", ...checkTable("tests"));
-  lines.push("", "## Preserved behaviors", "", ...checkTable("behaviors"));
-  lines.push("", "## Completion claims", "", ...checkTable("claims"));
-  lines.push("", "## Acceptance commands", "", ...checkTable("acceptance"));
-  if (report.checks.some((check) => check.section === "combined")) {
-    lines.push("", "## Together with work merged in the meantime", "", ...checkTable("combined"));
-  }
-  return `${lines.join("\n")}\n`;
+/** "2026-01-31T09:05:00.000Z" as "2026-01-31 09:05 UTC". Text that is no such time stays as it is. */
+export function readableTime(value: string): string {
+  return value.replace(/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d):\d\d(\.\d+)?Z$/, "$1 $2 UTC");
 }

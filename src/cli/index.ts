@@ -13,7 +13,7 @@ import { combinationExitCode, combineBranches, renderCombination } from "../core
 import { completionExitCode, requireReason } from "../core/claims";
 import { scanProject, writeContext } from "../core/projectScanner";
 import { checkBeforeMerge, premergeExitCode, renderPremerge } from "../core/premerge";
-import { renderReportMarkdown } from "../core/report";
+import { renderReportMarkdown } from "../core/reportMarkdown";
 import { ApprovalError, createReport } from "../core/reportCollector";
 import { checkChanges, failOnRiskExitCode, isCheckPassing, isVerified } from "../core/risk";
 import { resolveTaskConflict } from "../core/taskMerge";

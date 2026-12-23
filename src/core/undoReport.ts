@@ -78,10 +78,10 @@ export function undoExitCode({ verdict }: Pick<UndoPlan, "verdict">): 0 | 1 | 2 
 }
 
 const VERDICTS: Record<UndoVerdict, [label: string, advice: string]> = {
-  safe: ["SAFE TO UNDO", "Nothing the other tasks test breaks. What no command tests is not covered."],
+  safe: ["SAFE TO UNDO", "You can take this work back. Every command of the other tasks still passes without it. What no command tests is not covered."],
   breaks_other_work: ["BREAKS OTHER WORK", "Do not undo this on its own. Change the work listed below first, or undo it as well."],
   not_separable: ["CANNOT BE UNDONE ON ITS OWN", "The change is tied to other work, for the reasons below. Fix it with a new change instead, or undo both."],
-  uncertain: ["UNCERTAIN", "No break was shown, but the points under \"Not shown\" are open. Settle them before you run the commands."]
+  uncertain: ["UNCERTAIN", "No problem was found, but the points under \"Not known\" are open. Settle them before you undo anything."]
 };
 
 export function renderUndoPlan(plan: UndoPlan): string {
@@ -89,7 +89,7 @@ export function renderUndoPlan(plan: UndoPlan): string {
   const list = (title: string, items: string[]) => (items.length ? ["", `## ${title}`, "", ...items.map((item) => `- ${item}`)] : []);
   const checks = (status: CheckStatus) => plan.checks.filter((check) => check.status === status).map((check) => `${inline(check.title)}: ${inline(check.detail)}`);
   return `${[
-    "# Undo plan",
+    "# Can this work be undone?",
     "",
     `**Verdict: ${label}**`,
     "",
@@ -98,10 +98,10 @@ export function renderUndoPlan(plan: UndoPlan): string {
     ...plan.tasks.map((task) => `- Undo: ${inline(task.scope)} (${task.id})`),
     `- From ${inline(plan.from.name)} at ${short(plan.from.commit)}, tried in a temporary copy. Nothing was changed.`,
     ...plan.steps.map((step) => `- ${step.merge ? "Merge" : "Commit"} ${short(step.commit)}: ${inline(step.subject)}`),
-    ...list("Certain: stands in the way", checks("failed")),
-    ...list("Not shown", checks("missing")),
-    ...list("Suspected only, look at these yourself", plan.suspicions.map(inline)),
-    ...list("Shown", checks("passed")),
+    ...list("Problems: these stand in the way", checks("failed")),
+    ...list("Not known", checks("missing")),
+    ...list("Worth a look (does not change the verdict)", plan.suspicions.map(inline)),
+    ...list("Checked and fine", checks("passed")),
     ...list("Files the undo changes", plan.files.map(inline)),
     ...list("Good to know", plan.notes.map(inline)),
     ...(plan.commands.length ? ["", "## Commands", "", "Run them yourself, one at a time. They work on a new branch.", "", "```", ...plan.commands, "```"] : [])

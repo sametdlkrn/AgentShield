@@ -81,7 +81,7 @@ export function testCheckReport(found: TestCheck[], task: AgentTask): ReportChec
         status: "missing",
         detail: `${describe(open)}. Tests may see other behavior than real use, so passing tests do not show what users get.`,
         decision: `Changed code looks at whether a test is running: ${describe(open)}. Read what it does outside a test. Have it removed, or, `
-          + `if you agree with it, create a new task with --replaces <approval code> and --allow-test-check "${open[0].file}: <reason>".`
+          + `if you agree with it, create the task again with --replaces <approval code> and --allow-test-check "${open[0].file}: <reason>".`
       }
       : { status: "passed", detail: `You allowed it. ${[...new Set(found.map((item) => item.file))].map((file) => `${file}: ${reason(file)}`).join("; ")}` })
   }];

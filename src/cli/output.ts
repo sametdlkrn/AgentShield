@@ -50,10 +50,6 @@ function shortFile(file?: string): string {
   return file ? `: ${file}` : "";
 }
 
-function demoEnvCommand(): string {
-  return isWindows ? "echo SECRET=123 > .env" : "touch .env";
-}
-
 function destructiveCommandExample(): string {
   return isWindows ? "Remove-Item -Recurse -Force" : "rm -rf";
 }
@@ -61,8 +57,8 @@ function destructiveCommandExample(): string {
 export function formatProblem(result: CheckResult): string[] {
   if (!result.findings.length) {
     return result.changedFiles.length
-      ? ["AI changes were detected, but no dangerous pattern matched."]
-      : ["No AI changes detected in the current git diff."];
+      ? ["Files changed, but nothing in them matches a known risk."]
+      : ["No file changed."];
   }
 
   const protectedEnvironmentFiles = new Set(
@@ -92,7 +88,7 @@ export function formatProblem(result: CheckResult): string[] {
     } else if (finding.message === "Config file changed") {
       lines.push(`AI changed project configuration${shortFile(finding.file)}`);
     } else if (finding.message === "Changed file appears outside active task scope") {
-      lines.push(`Outside assigned agent scope${shortFile(finding.file)}`);
+      lines.push(`File that the task does not allow${shortFile(finding.file)}`);
     } else if (finding.message === "Task record edited after creation") {
       lines.push(`Task record edited after creation: ${finding.detail}`);
     } else if (finding.message === "Dependency not allowed by the task") {
@@ -104,9 +100,9 @@ export function formatProblem(result: CheckResult): string[] {
     } else if (finding.message === "Task scope file changed") {
       lines.push(`Task scope file changed${shortFile(finding.file)}. Confirm the allowed files are still the ones you set.`);
     } else if (finding.message === "File deletion detected" || finding.message === "Large deletion detected") {
-      lines.push(`Unexpected AI behavior detected${shortFile(finding.file)}: deletion risk`);
+      lines.push(`${finding.message === "File deletion detected" ? "File deleted" : `Much was deleted (${finding.detail})`}${shortFile(finding.file)}`);
     } else if (finding.message === "Large refactor detected") {
-      lines.push(`Unexpected AI behavior detected${shortFile(finding.file)}: large refactor`);
+      lines.push(`Very large change (${finding.detail})${shortFile(finding.file)}`);
     } else {
       lines.push(`AI likely made this change${shortFile(finding.file)}: ${finding.message}`);
     }
@@ -145,7 +141,7 @@ export function formatWhyItMatters(result: CheckResult): string[] {
     } else if (finding.message === "Auth or payments code changed") {
       reasons.add("Auth and payments code controls access, money movement, and trust boundaries.");
     } else if (finding.message === "Changed file appears outside active task scope") {
-      reasons.add("Outside assigned agent scope means the AI may be drifting from the requested task.");
+      reasons.add("The agent worked on something you did not ask for.");
     } else if (finding.message === "Task record edited after creation") {
       reasons.add("The limits in this record may not be the ones you set. Restore it, or complete the task and create a new one.");
     } else if (finding.message === "Dependency not allowed by the task") {
@@ -161,14 +157,14 @@ export function formatWhyItMatters(result: CheckResult): string[] {
     } else if (finding.message === "File deletion detected" || finding.message === "Large deletion detected") {
       reasons.add("Deleted code may remove behavior, tests, or safety checks without review.");
     } else if (finding.message === "Large refactor detected") {
-      reasons.add("Large AI refactors are harder to review and more likely to hide regressions.");
+      reasons.add("Large changes are hard to review, so a mistake in them is easy to miss.");
     }
   }
 
   if (!reasons.size) {
     reasons.add(result.changedFiles.length
-      ? "AgentShield did not find protected, destructive, or out-of-scope AI behavior."
-      : "There is no AI-generated diff for AgentShield to review.");
+      ? "No protected file, deletion or file outside the task was found."
+      : "There is nothing to review.");
   }
 
   return [...reasons].slice(0, 4);
@@ -202,15 +198,15 @@ export function formatClosing(result: CheckResult): string {
     return "Not checked. This result says nothing about whether the changes are safe.";
   }
   if (!isCheckPassing(result)) {
-    return "Policy violated. AgentShield has not blocked or undone anything; review these changes before you commit.";
+    return "Not within the rules. AgentShield has not blocked or undone anything; review these changes before you commit.";
   }
   if (!result.changedFiles.length) {
     return "No changes to check.";
   }
   if (result.findings.length) {
-    return `Within policy, with ${result.findings.length} finding(s) to review before you commit.`;
+    return `Within the rules, with ${result.findings.length} point(s) to review before you commit.`;
   }
-  return "No known risk pattern matched. This does not prove the changes are correct.";
+  return "No known risk found. This does not prove the changes are correct.";
 }
 
 export function printCheckResult(result: CheckResult): void {
@@ -231,26 +227,26 @@ export function printCheckResult(result: CheckResult): void {
   console.log(`Allowed: ${result.allowedRiskLevel}`);
   console.log(`Measured from: ${result.baseCommit ?? "HEAD (uncommitted changes only)"}`);
   if (!isRiskAllowed(result.risk, result.allowedRiskLevel)) {
-    console.log(pc.red("Policy: AI change risk exceeds allowedRiskLevel."));
+    console.log(pc.red("Too risky: the risk is above the level this project allows (allowedRiskLevel)."));
   }
   if (!result.unmatchedApprovals) {
-    console.log("Approval: not checked. An agent can replace task records; pass --approved <code> to rule that out.");
+    console.log("Approval: not checked. An agent could have changed the task. Add --approved with your approval code to rule that out.");
   } else if (result.unmatchedApprovals.length) {
-    console.log(pc.red(`Policy: no task record matches approval code ${result.unmatchedApprovals.join(", ")}.`));
+    console.log(pc.red(`Not approved: no task matches the approval code ${result.unmatchedApprovals.join(", ")}.`));
   } else {
-    console.log("Approval: task records match the given codes.");
+    console.log("Approval: the task is the one you approved.");
   }
   if (result.ignoredFilesChecked === false) {
     console.log("Ignored files: not checked. Changes to protected files that git ignores, such as .env, are not visible.");
   }
   if (result.editedTaskIds.length) {
-    console.log(pc.red(`Policy: task record edited after creation: ${result.editedTaskIds.join(", ")}.`));
+    console.log(pc.red(`The task was edited after you created it: ${result.editedTaskIds.join(", ")}.`));
   }
   if (result.unapprovedDependencies?.length) {
-    console.log(pc.red(`Policy: added dependency not allowed by the task: ${result.unapprovedDependencies.join(", ")}.`));
+    console.log(pc.red(`New package that the task does not allow: ${result.unapprovedDependencies.join(", ")}.`));
   }
   if (result.unrelatedFiles.length) {
-    console.log(pc.red(`Policy: ${result.unrelatedFiles.length} changed file(s) outside the active task scope.`));
+    console.log(pc.red(`${result.unrelatedFiles.length} changed file(s) that the task does not allow.`));
   }
 
   console.log("");
@@ -282,10 +278,6 @@ export function printCheckResult(result: CheckResult): void {
     if (result.unrelatedFiles.length) {
       console.log("- Run: agentshield revert-unrelated");
     }
-  }
-
-  if (result.protectedWarnings.some((warning) => isEnvironmentFile(warning.file))) {
-    console.log(`- To recreate a safe env file locally: ${demoEnvCommand()}`);
   }
 
   console.log("");
@@ -323,9 +315,9 @@ export function printTasks(tasks: AgentTask[], overlaps: TaskOverlap[]): void {
 
   if (overlaps.length) {
     console.log("");
-    console.log(pc.bold(pc.yellow("AI coordination warnings:")));
+    console.log(pc.bold(pc.yellow("Tasks that can get in each other's way:")));
     for (const overlap of overlaps) {
-      console.log(`- Unexpected AI behavior detected: ${overlap.firstTaskId} overlaps ${overlap.secondTaskId}: ${overlap.pattern}`);
+      console.log(`- ${overlap.firstTaskId} and ${overlap.secondTaskId} may both change: ${overlap.pattern}`);
     }
   }
 }
@@ -383,7 +375,7 @@ export function printProtectedWarnings(result: CheckResult): void {
   for (const warning of result.protectedWarnings) {
     const message = isEnvironmentFile(warning.file)
       ? `AI modified a protected environment file (${warning.file}). This may break deployments or expose secrets.`
-      : `AI modified protected file (${warning.file}). Unexpected AI behavior detected.`;
+      : `A protected file changed: ${warning.file}.`;
     console.log(`- ${riskBadge(warning.level)} ${message}`);
   }
 

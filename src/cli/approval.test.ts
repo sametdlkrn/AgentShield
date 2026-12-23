@@ -80,7 +80,7 @@ describe("check --approved", () => {
     commit();
 
     const result = await check(code.toLowerCase().replace(/-/g, " "));
-    expect(result.output).toContain("Approval: task records match the given codes.");
+    expect(result.output).toContain("Approval: the task is the one you approved.");
     expect(result.exitCode).toBe(0);
   });
 
@@ -93,8 +93,8 @@ describe("check --approved", () => {
     expect((await check()).exitCode).toBe(0);
     const result = await check(code);
     expect(result.exitCode).toBe(2);
-    expect(result.output).toContain(`no task record matches approval code ${code}`);
-    expect(result.output).toContain("Policy violated");
+    expect(result.output).toContain(`no task matches the approval code ${code}`);
+    expect(result.output).toContain("Not within the rules");
   });
 
   it("fails when the record was replaced by a wider task", async () => {
@@ -189,7 +189,7 @@ describe("report --approved", () => {
 
   it("finds the task by its code alone, and needs one of the two", async () => {
     const { id, code } = await createTask();
-    expect((await cli("report", "--approved", code)).output).toContain(`Decision report: ${id}`);
+    expect((await cli("report", "--approved", code)).output).toContain(`(${id}, `);
 
     const neither = await cli("report");
     expect(neither.exitCode).toBe(1);

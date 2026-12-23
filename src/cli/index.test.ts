@@ -158,7 +158,7 @@ describe("closing statement", () => {
 
     await write(".env", "SECRET=1\n");
     const risky = await cli(command);
-    expect(risky.output).toContain("Policy violated. AgentShield has not blocked or undone anything");
+    expect(risky.output).toContain("Not within the rules. AgentShield has not blocked or undone anything");
     expect(risky.output).not.toMatch(/prevented/i);
   });
 });

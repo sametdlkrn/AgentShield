@@ -133,8 +133,8 @@ export function renderPremerge(result: Premerge): string {
   const names = (verdict: CombinationVerdict) => pairs.filter((pair) => pair.verdict === verdict).map((pair) => inline(pair.branch)).join(", ");
   const advice = {
     conflict: `${inline(branch)} and ${names("conflict")} break each other. Decide which one is merged first, then bring the other up to date with it and have the failures below fixed there.`,
-    insufficient_evidence: `No conflict was shown, but not everything could be tested with ${names("insufficient_evidence")}.`,
-    compatible: "Nothing these tasks test breaks when the branches are merged. Each branch still needs its own report."
+    insufficient_evidence: `No conflict was found, but not everything could be tested with ${names("insufficient_evidence")}. The points under "Not known" say what is missing.`,
+    compatible: "The branches work together, as far as the commands of these tasks test it. Each branch still needs its own report."
   };
   const list = (title: string, items: string[]) => (items.length ? ["", `**${title}**`, "", ...items.map((item) => `- ${item}`)] : []);
   const checks = (items: TrialCheck[]) => items.map((check) => `${inline(check.title)}: ${inline(check.detail)}`);
@@ -147,10 +147,10 @@ export function renderPremerge(result: Premerge): string {
     ...pairs.flatMap((pair) => [
       "",
       `## With ${inline(pair.branch)}: ${LABELS[pair.verdict]}`,
-      ...list("Certain: the two break each other", checks(pair.conflicts)),
-      ...list("Not shown", checks(pair.open)),
-      ...list("Suspected only, look at these yourself", pair.suspicions.map(inline)),
-      ...(pair.passed ? ["", `${pair.passed} check(s) hold on the combined code.`] : [])
+      ...list("Problems: the two break each other", checks(pair.conflicts)),
+      ...list("Not known", checks(pair.open)),
+      ...list("Worth a look (does not change the verdict)", pair.suspicions.map(inline)),
+      ...(pair.passed ? ["", `${pair.passed} check(s) passed on the merged code.`] : [])
     ]),
     ...(unchecked.length ? ["", "## Not checked", "", `Open branches without an approval line: ${unchecked.map(inline).join(", ")}.`] : []),
     ...(notes.length ? ["", "## Good to know", "", ...notes.map((note) => `- ${inline(note)}`)] : [])

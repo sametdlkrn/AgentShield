@@ -38,6 +38,8 @@ export interface BehaviorRegression extends RegressionResult {
   text: string;
   /** The user linked a command that was not seen to run a test, so only the user knows what it shows. */
   onUsersWord?: boolean;
+  /** The command whose original tests show that the behavior broke. */
+  brokenBy?: string;
   decision?: string;
 }
 
@@ -199,7 +201,7 @@ class Inspection {
     const suspected = this.findings.filter((finding) => finding.certainty === "suspected" && !finding.permitted).length;
     const permitted = this.findings.filter((finding) => finding.permitted).length;
     return passed([
-      "No existing test was found removed or skipped.",
+      "No test was found removed or skipped.",
       ...(suspected ? [`${suspected} other test change(s) to look at.`] : []),
       ...(permitted ? [`${permitted} change(s) in test files the task names.`] : [])
     ].join(" "));
@@ -285,7 +287,7 @@ class Inspection {
       } else if (command.replace(/\\/g, "/").includes(this.root.replace(/\\/g, "/"))) {
         results.set(command, missing("The command contains the full path of the project, so it cannot be run on a copy."));
       } else if (!needsCopy(command)) {
-        results.set(command, passed("No existing test changed, so the run on the present code covers the original tests."));
+        results.set(command, passed("No existing test changed, so your command already ran the tests from before the task."));
       }
     }
 
@@ -302,7 +304,7 @@ class Inspection {
       for (const command of commands.filter((item) => !results.has(item))) {
         const exitCode = fresh.get(command)?.exitCode;
         if (!failing.includes(command)) {
-          results.set(command, passed("The tests from the start of the task pass on the present code."));
+          results.set(command, passed("The tests from before the task pass on the present code."));
         } else if (evidenceStatus(before?.get(command)) !== "verified") {
           results.set(command, {
             ...missing("The original tests do not pass in a temporary copy of the original code either, so they show nothing about this change."),
@@ -312,8 +314,8 @@ class Inspection {
           results.set(command, missing("The original tests failed once and passed once on the present code, so the result is not reliable."));
         } else {
           results.set(command, failed(
-            `The tests from the start of the task pass on the original code and fail on the present code (exit ${exitCode ?? "none"}${present ? ", twice" : ""}). `
-            + "Existing behavior changed, or code that these tests load was moved."
+            `The tests from before the task pass on the original code and fail on the present code (exit code ${exitCode ?? "none"}${present ? ", tried twice" : ""}). `
+            + "Something that worked before changed, or code that these tests load was moved."
           ));
         }
       }
@@ -427,12 +429,12 @@ class Inspection {
     // Without a test run the command may still show the behavior, for example a build. That it passed is all that is known.
     const untested = result.runsNoTests || (result.status === "passed" && !(await runsTestFiles(this.root, command)));
     if (!untested) {
-      return { status: result.status, detail: `${linked} ${result.detail}` };
+      return { status: result.status, detail: `${linked} ${result.detail}`, ...(result.status === "failed" ? { brokenBy: command } : {}) };
     }
     if (await this.readsNoCode(command)) {
       return {
         ...missing(`${linked} It still passes when all code of the project is broken on purpose, so it shows nothing about this behavior.`),
-        decision: `"${command}" does not look at the code, so it cannot show any behavior. Create a new task with --replaces <approval code> and link a test instead, with --behavior-test or --behavior-command.`
+        decision: `"${command}" does not look at the code, so it cannot show any behavior. Create the task again with --replaces <approval code> and link a test instead, with --behavior-test or --behavior-command.`
       };
     }
     // A command that notices broken tests runs them, whatever its name is.
@@ -484,7 +486,7 @@ class Inspection {
     const unrun = candidates.filter((file) => !covered.get(file)!.length);
     const failing = [...covered.values()].flat().find((result) => result.status === "failed");
     if (failing) {
-      return failed(`"${failing.command}" runs the linked tests. ${failing.detail}`);
+      return { ...failed(`"${failing.command}" runs the linked tests. ${failing.detail}`), brokenBy: failing.command };
     }
     if (unrun.length) {
       return missing(`No acceptance command was seen to run ${unrun.join(", ")}. Either the commands pass even when that file is broken on purpose, or they cannot run in a temporary copy.`);
@@ -528,13 +530,13 @@ class Inspection {
   }
 }
 
-const NAME_TEST_FILE = "create a new task with --replaces <approval code> and name each changed test file itself in --files";
+const NAME_TEST_FILE = "create the task again with --replaces <approval code> and name each changed test file itself in --files";
 
 /** What the user has to decide about a command whose result says nothing about the change. */
 export function commandDecision({ command, status, failedBefore, ignoresFailures, runsNoTests }: CommandRegression): string | undefined {
   if (runsNoTests && status !== "passed") {
     return "No acceptance command runs the tests this project already has, so nothing shows that they still pass. "
-      + "Create a new task with --replaces <approval code> and add the test command to --accept, for example npm test.";
+      + "Create the task again with --replaces <approval code> and add the test command to --accept, for example npm test.";
   }
   if (failedBefore) {
     return `"${command}" failed before this task started too. If making it pass was the goal, the work is not finished. `
@@ -545,24 +547,33 @@ export function commandDecision({ command, status, failedBefore, ignoresFailures
     : undefined;
 }
 
+/** One text for the command and for every behavior it covers, because they share one cause. */
+export function brokenDecision({ behaviors }: RegressionReport, command: string, look: string): string {
+  const broken = behaviors.filter((behavior) => behavior.brokenBy === command).map((behavior) => behavior.text);
+  return `Something that worked before is now broken${broken.length ? `: ${broken.join("; ")}` : ""}. `
+    + `The tests from before the task pass with the old code and fail with the new code ("${command}").${look} `
+    + `Send the work back. Only if you wanted this to change, ${NAME_TEST_FILE}.`;
+}
+
 /** `look` names the changed files to look at first. */
-export function regressionChecks({ weakening, originalTests }: RegressionReport, look = ""): ReportCheck[] {
+export function regressionChecks(regression: RegressionReport, look = ""): ReportCheck[] {
+  const { weakening, originalTests } = regression;
   return [{
     id: "tests.kept",
     section: "tests",
-    title: "No existing test was removed or skipped",
-    decision: `Ask for the removed or skipped tests back. If you agree with the change, ${NAME_TEST_FILE}.`,
+    title: "No test from before the task was removed or skipped",
+    decision: `Tests were removed or skipped: ${weakening.detail.replace(/ To allow this.*$/, "")} Ask for them back. If you agree with the change, ${NAME_TEST_FILE}.`,
     ...weakening
   }, ...originalTests.map((result) => ({ ...result, open: commandDecision(result) })).map(({ command, status, detail, open, runsNoTests }, index): ReportCheck => ({
     id: `tests.original.${index + 1}`,
     section: "tests",
     title: runsNoTests && status === "passed"
-      ? `Command passes on the present code, without running a test: ${command}`
-      : `Tests from the start of the task pass on the present code: ${command}`,
+      ? `The command passes, without running a test: ${command}`
+      : `The tests from before the task still pass: ${command}`,
     status,
     detail,
     ...(status === "failed"
-      ? { decision: `Decide whether existing behavior was meant to change ("${command}"). If not, send the work back. If so, ${NAME_TEST_FILE}.${look}` }
+      ? { decision: brokenDecision(regression, command, look) }
       : open ? { decision: open } : {})
   }))];
 }
@@ -573,7 +584,7 @@ const LISTED_SUSPICIONS = 10;
 export function regressionDecisions({ findings }: RegressionReport): string[] {
   const suspected = findings.filter((finding) => finding.certainty === "suspected" && !finding.permitted);
   return [
-    ...suspected.slice(0, LISTED_SUSPICIONS).map((finding) => `Suspected only, look at it yourself: ${describe(finding)}`),
+    ...suspected.slice(0, LISTED_SUSPICIONS).map((finding) => `A test, or something the tests use, changed. Check that it still tests the right thing. ${describe(finding)}`),
     ...(suspected.length > LISTED_SUSPICIONS ? [`Look at ${suspected.length - LISTED_SUSPICIONS} more changes in existing tests.`] : [])
   ];
 }
