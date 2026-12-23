@@ -318,7 +318,7 @@ program
 
 contractOptions(program.command("start"), false)
   .argument("[branch]", "Name of the new branch, e.g. feature/login")
-  .option("--from <branch>", "Branch to start from; the default branch of the repository when left out")
+  .option("--from <branch>", "Branch to start from, pushed or only on this computer; the default branch of the repository when left out")
   .description("Start a task: create a branch from the newest default branch, record the contract, and show the approval line; asks for what is missing")
   .action((branch, options) => run(async () => startTask(normalizeRoot(program.opts().cwd), branch, options)));
 

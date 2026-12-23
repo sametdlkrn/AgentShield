@@ -184,6 +184,9 @@ async function deliver(root: string, config: AgentShieldConfig, { task, target, 
     console.log(staysHere);
     return 0;
   }
+  if (remote && target.unpushed) {
+    console.log(pc.yellow(`${target.name} is not on ${remote}. The push also publishes its commits as part of ${branch}. To merge into ${target.name} on GitHub, push ${target.name} too.`));
+  }
   if (!options.yes && !(await confirm(`${steps[0].toUpperCase()}${steps.slice(1)}?`))) {
     console.log("Nothing was committed or pushed. Run the same command again to go on from here.");
     return 1;

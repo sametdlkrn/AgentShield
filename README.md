@@ -114,7 +114,7 @@ Good to know when you describe the task:
 
 You can give every part in the command, as in the example above. `start` asks only for what is missing and never fills in a part by itself. If the repository has the [GitHub checks](#github-checks), it shows the complete line for `AGENTSHIELD_APPROVALS` instead of the code alone.
 
-- `--from <branch>` for `start` and `--into <branch>` for `finish` name a branch other than the default one.
+- `--from <branch>` for `start` and `--into <branch>` for `finish` name a branch other than the default one. The pushed version of that branch is used. A branch that was never pushed is taken from your computer.
 - `finish -m <message>` sets the commit message. Otherwise it is the scope.
 - `finish --yes` commits and pushes without asking.
 - If you answer no or the push fails, run `finish` again. The tests are not repeated while the code is the same.

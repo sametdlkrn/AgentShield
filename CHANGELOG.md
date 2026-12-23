@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `start --from` and `finish --into` accept a branch that is only on your computer. Before, they stopped with "was not found on origin". `finish` says before the push that the commits of that branch are published too.
+
 ## 0.3.1
 
 - The README is a step-by-step guide with an example that anyone can repeat. The images that were not real screenshots are gone from it, and so is the description of `analyze --ai` as AI analysis: it uses fixed rules.
