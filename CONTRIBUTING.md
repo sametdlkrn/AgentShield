@@ -22,6 +22,14 @@ node scripts/shield finish
 
 The script builds that version when `main` has changed. Run `npm ci` once before.
 
+The tests start many programs, so running all of them takes a while, above all on Windows. A report runs the commands of a task once for each change it takes back, and one failing test is enough to show that a change is noticed. So let the test command stop at the first failure:
+
+```bash
+--accept "npm run build" --accept "npm test -- --bail 1"
+```
+
+A test that starts git imports `src/testing/git.mts`, which gives every computer the same git settings.
+
 ## Guidelines
 
 - Keep changes scoped and modular.

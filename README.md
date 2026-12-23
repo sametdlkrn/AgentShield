@@ -499,7 +499,7 @@ Passing tests say nothing about such a change, so the verdict is `insufficient_e
 
 This works for every programming language.
 
-- It stops after ten minutes. A change that was not tried counts as missing evidence, never as passed. The report says how many minutes to allow with `--try-minutes`. With slow tests, name the quickest command first in `--accept`, because one failing command is enough.
+- It stops after ten minutes. A change that was not tried counts as missing evidence, never as passed. The report says how many minutes to allow with `--try-minutes`. With slow tests, name the quickest command first in `--accept`, because one failing command is enough. Let the test command stop at its first failure too, for example `--accept "npx vitest run --bail 1"`, `"npx jest --bail"` or `"pytest -x"`.
 - Changes up to two lines apart are put back together. A new file is taken away as a whole, when its lines could not be measured.
 - Deleted code is not tried, and neither are files that are not program code, such as styles and settings. The report names them under the verdict.
 - A change that is not listed was noticed by some test. That does not show that it is right. For a mistake that no test asks about, in code that a test does notice, you still have to read the change.

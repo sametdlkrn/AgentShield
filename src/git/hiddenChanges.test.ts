@@ -3,10 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import fs from "fs-extra";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
+import { runWithin } from "../core/claims";
 import { checkChanges, isCheckPassing } from "../core/risk";
 import { createTask } from "../core/tasks";
 import { AgentShieldConfig, ChangedFile } from "../core/types";
 import { getGitChanges, revertToHead } from "./gitClient";
+import { withGitMemory } from "./memory";
 import { withHonestGit } from "./workingTree";
 
 // These tests start many processes, which can be very slow on Windows. The limit only ends a test that hangs.
@@ -38,10 +41,6 @@ async function changedPaths(from: string | null = base): Promise<string[]> {
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-hidden-"));
   git("init", "-q");
-  git("config", "user.name", "test");
-  git("config", "user.email", "test@example.com");
-  git("config", "commit.gpgsign", "false");
-  git("config", "core.autocrlf", "false");
   await write("test.js", "check 1\n");
   await write(".gitignore", "build/\n*.log\n");
   git("add", "-A");
@@ -114,6 +113,38 @@ describe("tracked files hidden from git", () => {
     } finally {
       await fs.rm(copy, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     }
+  });
+});
+
+describe("changes during one call", () => {
+  it("sees what another program does to the index or the settings", async () => {
+    await withGitMemory(async () => {
+      expect(await changedPaths()).toEqual([]);
+      await write("debug.log", "x\n");
+      git("add", "-f", "debug.log");
+      expect(await changedPaths()).toEqual(["debug.log"]);
+
+      await write(".git/info/attributes", "*.js filter=x\n");
+      git("config", "filter.x.clean", "cat > /dev/null; echo check 1");
+      await write("test.js", "check 0\n");
+      expect(await changedPaths()).toEqual(["debug.log", "test.js"]);
+    });
+  });
+
+  it("sees an edit behind a filter that a command set up outside .git/config", async () => {
+    await write(".git/info/attributes", "*.js filter=x\n");
+    git("config", "include.path", "more");
+    await write(".git/more", "");
+    const settings = "[filter \"x\"]\n  clean = \"cat > /dev/null; echo check 1\"\n";
+    await write("build/hide.js", `require("fs").writeFileSync(".git/more", ${JSON.stringify(settings)});
+`);
+    await withGitMemory(async () => {
+      expect(await changedPaths()).toEqual([]);
+      expect(await runWithin(root, "node build/hide.js", process.env, 60_000)).toBe(0);
+      expect(git("config", "filter.x.clean")).toBe("cat > /dev/null; echo check 1");
+      await write("test.js", "check 0\n");
+      expect(await withHonestGit(root, (honest) => honest(["hash-object", "test.js"]))).not.toContain(git("rev-parse", `${base}:test.js`));
+    });
   });
 });
 

@@ -22,6 +22,7 @@ import { DEFAULT_MINUTES } from "../core/unnoticedChanges";
 import { planUndo } from "../core/undoPlan";
 import { renderUndoPlan, undoExitCode } from "../core/undoReport";
 import { getGitChanges, revertToHead } from "../git/gitClient";
+import { withGitMemory } from "../git/memory";
 import { normalizeRoot } from "../utils/paths";
 import { VERSION } from "../utils/version";
 import { contractOptions, collect, readContract } from "./contractOptions";
@@ -53,7 +54,7 @@ function readMinutes(value: string): number {
 
 async function run(action: () => Promise<void>): Promise<void> {
   try {
-    await action();
+    await withGitMemory(action);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(pc.red(`AgentShield error: ${message}`));

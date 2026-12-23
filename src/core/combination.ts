@@ -1,9 +1,8 @@
 import path from "node:path";
 import fs from "fs-extra";
-import { simpleGit } from "simple-git";
 import { resolveRef } from "../git/gitClient";
 import { mergeCommits } from "../git/merge";
-import { withHonestGit } from "../git/workingTree";
+import { gitLayout, withHonestGit } from "../git/workingTree";
 import { lostBehaviorTests, mayHoldTests } from "./landedWork";
 import { comparePackages, isPackageJson, OTHER_MANIFESTS } from "./dependencies";
 import { TASKS_FILE } from "./ownFiles";
@@ -45,7 +44,7 @@ const quote = (items: string[]) => items.map((item) => `"${item}"`).join(", ");
 
 export async function combineBranches(root: string, options: CombineOptions): Promise<Combination> {
   const branches = new Map(options.branches.map((item) => (typeof item === "string" ? [item, item] : [item.name, item.ref])));
-  const prefix = (await simpleGit(root).raw(["rev-parse", "--show-prefix"])).replace(/\r?\n$/, "");
+  const { prefix } = await gitLayout(root);
   return withHonestGit(root, async (git, _ordinary, topLevel) => {
     const trial = new CombinationTrial(git, topLevel, prefix, options.into, await resolveRef(git, options.into));
     try {

@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import fs from "fs-extra";
-import { simpleGit, SimpleGit } from "simple-git";
 import { ChangedFile } from "../core/types";
-import { GitRunner, listHiddenUntracked, withHonestGit } from "./workingTree";
+import { gitLayout, GitRunner, isOutsideRepository, listHiddenUntracked, userGit, withHonestGit } from "./workingTree";
 
 export interface GitChangeSet {
   isGitRepo: boolean;
@@ -20,15 +19,10 @@ function errorMessage(error: unknown): string {
 
 export async function getHeadCommit(root: string): Promise<string | null> {
   try {
-    return (await simpleGit(root).raw(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])).trim() || null;
+    return (await userGit(root)(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])).trim() || null;
   } catch {
     return null;
   }
-}
-
-/** Folder of the project inside the repository, such as "packages/app/", or "" at the repository root. */
-async function projectPrefix(git: SimpleGit): Promise<string> {
-  return (await git.raw(["rev-parse", "--show-prefix"])).replace(/\r?\n$/, "");
 }
 
 // Git reports paths from the repository root, while config and task patterns are written from the project folder.
@@ -119,10 +113,8 @@ async function readStatus(git: GitRunner): Promise<StatusEntry[]> {
 
 // Renames are reported as a deletion plus an addition so that moving a protected file away stays visible.
 async function collectChangesSince(git: GitRunner, ordinary: GitRunner, base: string): Promise<ChangedFile[]> {
-  const diff = ["diff", "--no-renames", "--no-ext-diff", "--no-relative", "--ignore-submodules=none", "-z"];
-  const [nameStatus, numstat, visible, hiddenUntracked, ordinaryStatus] = await Promise.all([
-    git([...diff, "--name-status", base]),
-    git([...diff, "--numstat", base]),
+  const [diff, visible, hiddenUntracked, ordinaryStatus] = await Promise.all([
+    git(["diff", "--no-renames", "--no-ext-diff", "--no-relative", "--ignore-submodules=none", "-z", "--raw", "--numstat", base]),
     readStatus(git),
     listHiddenUntracked(git, base),
     readStatus(ordinary)
@@ -133,23 +125,29 @@ async function collectChangesSince(git: GitRunner, ordinary: GitRunner, base: st
   const shown = new Set(ordinaryStatus.map((file) => file.path));
   const isHidden = (file: string) => (uncommitted.has(file) && !shown.has(file) ? { hiddenFromGit: true } : {});
   const stats = new Map<string, { additions: number; deletions: number }>();
-  for (const entry of numstat.split("\0").filter(Boolean)) {
-    const [additions, deletions, ...file] = entry.split("\t");
+  const statuses: [file: string, status: string][] = [];
+  const fields = diff.split("\0").filter(Boolean);
+  for (let i = 0; i < fields.length; i += 1) {
+    // ":<modes> <ids> <status>" is followed by the name. A line count holds the name itself.
+    if (fields[i].startsWith(":")) {
+      statuses.push([fields[i + 1], fields[i].slice(fields[i].lastIndexOf(" ") + 1)]);
+      i += 1;
+      continue;
+    }
+    const [additions, deletions, ...file] = fields[i].split("\t");
     // Binary files report "-" instead of a line count.
     stats.set(file.join("\t"), { additions: Number(additions) || 0, deletions: Number(deletions) || 0 });
   }
 
   const conflicts = new Map(status.filter((file) => isConflicted(file.code)).map((file) => [file.path, file.code]));
   const changed = new Map<string, ChangedFile>();
-  const fields = nameStatus.split("\0");
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    const file = fields[i + 1];
+  for (const [file, state] of statuses) {
     changed.set(file, {
       path: file,
-      status: conflicts.get(file) ?? fields[i],
+      status: conflicts.get(file) ?? state,
       additions: stats.get(file)?.additions ?? 0,
       deletions: stats.get(file)?.deletions ?? 0,
-      isDeleted: fields[i] === "D",
+      isDeleted: state === "D",
       committedOnly: !uncommitted.has(file),
       ...isHidden(file)
     });
@@ -178,17 +176,17 @@ async function collectChangesSince(git: GitRunner, ordinary: GitRunner, base: st
  * Without a base commit only uncommitted changes are collected.
  * With `target`, work that the branch took in from there is left out.
  * Paths are relative to `root`; a change elsewhere in the repository starts with "../".
+ * The text of the change is left empty with `withText: false`.
  */
-export async function getGitChanges(root: string, baseCommit?: string | string[] | null, target?: string): Promise<GitChangeSet> {
+export async function getGitChanges(root: string, baseCommit?: string | string[] | null, target?: string, { withText = true } = {}): Promise<GitChangeSet> {
   let isRepo = false;
 
   try {
-    isRepo = await simpleGit(root).checkIsRepo();
+    const { prefix, isInside } = await gitLayout(root);
+    isRepo = isInside;
     if (!isRepo) {
       return { isGitRepo: false, baseCommit: null, changedFiles: [], diffText: "" };
     }
-
-    const prefix = await projectPrefix(simpleGit(root));
     return await withHonestGit(root, async (git, ordinary) => {
       const started = await findCommonBase(git, [baseCommit ?? []].flat());
       const base = started && target ? await moveBase(git, started, target) : started;
@@ -196,11 +194,14 @@ export async function getGitChanges(root: string, baseCommit?: string | string[]
       const from = base ?? await head().catch(async () => (await git(["hash-object", "-t", "tree", "--stdin"])).trim());
       const [files, diffText] = await Promise.all([
         collectChangesSince(git, ordinary, from),
-        git(["diff", "--no-ext-diff", "--no-relative", from])
+        withText ? git(["diff", "--no-ext-diff", "--no-relative", from]) : ""
       ]);
       return { isGitRepo: true, baseCommit: base, changedFiles: toProjectPaths(files, prefix), diffText };
     });
   } catch (error) {
+    if (!isRepo && isOutsideRepository(error)) {
+      return { isGitRepo: false, baseCommit: null, changedFiles: [], diffText: "" };
+    }
     return { isGitRepo: isRepo, baseCommit: null, gitError: errorMessage(error), changedFiles: [], diffText: "" };
   }
 }
@@ -214,15 +215,16 @@ export async function getContentDigest(
   baseCommit: string | null,
   exclude: (projectPath: string) => boolean
 ): Promise<string> {
-  const prefix = await projectPrefix(simpleGit(root));
-  return withHonestGit(root, async (git, _ordinary, topLevel) => {
-    const readIndex = async () => new Map((await git(["ls-files", "--stage", "-z"])).split("\0").filter(Boolean).map((entry) => {
+  const { prefix } = await gitLayout(root);
+  return withHonestGit(root, async (git, _ordinary, topLevel, tracked) => {
+    const parseIndex = (entries: string) => new Map(entries.split("\0").filter(Boolean).map((entry) => {
       const tab = entry.indexOf("\t");
       return [entry.slice(tab + 1), entry.slice(0, tab)] as const;
     }));
     const base = baseCommit ? await resolveBaseCommit(git, baseCommit) : "HEAD";
     const included = (file: string) => !exclude(prefix ? path.posix.relative(prefix, file) : file);
-    const [index, status, hidden] = await Promise.all([readIndex(), readStatus(git), listHiddenUntracked(git, base)]);
+    const index = parseIndex(tracked);
+    const [status, hidden] = await Promise.all([readStatus(git), listHiddenUntracked(git, base)]);
 
     const present: string[] = [];
     const gone: string[] = [];
@@ -242,14 +244,15 @@ export async function getContentDigest(
     await update(["--force-remove"], gone);
     await update(["--add", "--replace"], present);
 
-    const files = [...await readIndex()].filter(([file]) => included(file)).sort(([a], [b]) => (a < b ? -1 : 1));
+    const updated = gone.length || present.length ? await git(["ls-files", "--stage", "-z"]) : tracked;
+    const files = [...parseIndex(updated)].filter(([file]) => included(file)).sort(([a], [b]) => (a < b ? -1 : 1));
     return `sha256:${createHash("sha256").update(JSON.stringify(files)).digest("hex")}`;
   });
 }
 
 /** Contents of project files at a commit, or at HEAD without one. Files that did not exist there are left out. */
 export async function readFilesAtCommit(root: string, commit: string | null, files: string[]): Promise<Map<string, string>> {
-  const prefix = await projectPrefix(simpleGit(root));
+  const { prefix } = await gitLayout(root);
   return withHonestGit(root, async (git) => {
     const from = commit ? await resolveBaseCommit(git, commit) : "HEAD";
     const contents = await Promise.all(files.map(async (file): Promise<[string, string][]> => {
@@ -280,12 +283,11 @@ export async function revertToHead(root: string, files: ChangedFile[]): Promise<
   }
 
   // Changed file paths are relative to `root`, while git lists and restores from the repository root.
-  const prefix = await projectPrefix(simpleGit(root));
-  const topLevel = (await simpleGit(root).revparse(["--show-toplevel"])).trim();
-  const git = simpleGit(topLevel);
-  const hasCommit = (await git.raw(["rev-list", "-n", "1", "--all"])).trim() !== "";
+  const { prefix, topLevel } = await gitLayout(root);
+  const git = userGit(topLevel);
+  const hasCommit = (await git(["rev-list", "-n", "1", "--all"])).trim() !== "";
   const committed = new Set(
-    hasCommit ? (await git.raw(["ls-tree", "-r", "-z", "--name-only", "HEAD"])).split("\0") : []
+    hasCommit ? (await git(["ls-tree", "-r", "-z", "--name-only", "HEAD"])).split("\0") : []
   );
 
   const restore: string[] = [];
@@ -309,9 +311,9 @@ export async function revertToHead(root: string, files: ChangedFile[]): Promise<
   if (restore.length) {
     // Checkout skips a file that is flagged in the index, or that has the size and time git remembered,
     // so drop those index entries first. Checkout writes them back.
-    await git.raw(["update-index", "--force-remove", "--", ...restore]);
+    await git(["update-index", "--force-remove", "--", ...restore]);
     // Literal pathspecs: a name such as [id].ts must not match other files.
-    await git.raw(["--literal-pathspecs", "checkout", "HEAD", "--", ...restore]);
+    await git(["--literal-pathspecs", "checkout", "HEAD", "--", ...restore]);
   }
   return result;
 }

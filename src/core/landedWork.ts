@@ -1,8 +1,7 @@
 import path from "node:path";
 import fs from "fs-extra";
-import { simpleGit } from "simple-git";
 import { readFilesAtCommit, TargetPosition } from "../git/gitClient";
-import { GitRunner, withHonestGit } from "../git/workingTree";
+import { gitLayout, GitRunner, withHonestGit } from "../git/workingTree";
 import { evidenceStatus, runAcceptanceCommands } from "./claims";
 import { copyCommit } from "./originalTests";
 import { TASKS_FILE } from "./ownFiles";
@@ -51,7 +50,7 @@ const byCommand = (evidence: CommandEvidence[]) => new Map(evidence.map((item) =
 
 /** Runs the commands on the target without this change, to tell whose fault a failure is. */
 async function runOnTarget(root: string, commit: string, commands: string[]): Promise<Map<string, CommandEvidence>> {
-  const prefix = (await simpleGit(root).raw(["rev-parse", "--show-prefix"])).replace(/\r?\n$/, "");
+  const { prefix } = await gitLayout(root);
   return withHonestGit(root, async (git, _ordinary, topLevel) => {
     const copy = await copyCommit(git, topLevel, prefix, commit, [], await packageFolders(git, commit));
     try {

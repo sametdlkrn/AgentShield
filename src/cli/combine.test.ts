@@ -3,11 +3,13 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
 
 // These tests start many processes, which can be very slow on Windows. The limit only ends a test that hangs.
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
 
 let root: string;
+let now: number;
 
 function git(...args: string[]): string {
   return execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], {
@@ -48,14 +50,14 @@ interface Branch { name: string; code: string }
 /** A branch from main with one finished task. `change` does the agent's work. */
 async function agentBranch(name: string, files: string, change: () => Promise<void>, ...extra: string[]): Promise<Branch> {
   git("switch", "-qc", name, "main");
+  // Task ids are made from the time in seconds.
+  vi.setSystemTime(now += 1000);
   const { output } = await cli("task", "create", "--agent", name, "--scope", `Work on ${name}`, "--files", files, ...extra);
   const id = /TASK-\d+/.exec(output)![0];
   await change();
   await cli("task", "complete", id, "--claim", "1: It works");
   git("add", "-A");
   git("commit", "-qm", name);
-  // Task ids are made from the time in seconds.
-  await new Promise((resolve) => { setTimeout(resolve, 1100); });
   return { name, code: /Approval code: (\S+)/.exec(output)![1] };
 }
 
@@ -90,11 +92,9 @@ async function takeInMain(): Promise<void> {
 }
 
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: now = Date.UTC(2026, 0, 1) });
   root = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-combine-"));
   git("init", "-q", "-b", "main");
-  git("config", "core.autocrlf", "false");
-  git("config", "user.name", "test");
-  git("config", "user.email", "test@example.com");
   await write("src/price.js", "exports.price = () => 5;\n");
   await write("test/price.test.js", "require('assert').strictEqual(require('../src/price').price(), 5);\n");
   await cli("task", "list");
@@ -103,6 +103,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 

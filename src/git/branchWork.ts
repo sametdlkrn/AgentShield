@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import fs from "fs-extra";
+import { forgetGitState } from "./memory";
 import { GitRunner, userGit } from "./workingTree";
 
 export interface Target {
@@ -19,14 +20,14 @@ const refExists = (git: GitRunner, ref: string) => succeeds(git(["rev-parse", "-
 
 /** Runs git with the user's terminal, so that it can ask for a sign-in and show progress. */
 export function runGitInTerminal(root: string, args: string[], input?: string): Promise<void> {
-  return new Promise((resolve, reject) => {
+  return new Promise<void>((resolve, reject) => {
     const child = spawn("git", args, { cwd: root, stdio: [input === undefined ? "inherit" : "pipe", 2, 2] });
     // Git may exit before it reads all input; the exit code reports that failure.
     child.stdin?.on("error", () => undefined);
     child.stdin?.end(input);
     child.on("error", reject);
     child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`git ${args.find((item) => !item.startsWith("-"))} failed. Its message is above.`))));
-  });
+  }).finally(forgetGitState);
 }
 
 async function findRemote(git: GitRunner): Promise<string | undefined> {

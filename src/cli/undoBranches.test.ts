@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
 
 // These tests start many processes, which can be very slow on Windows. The limit only ends a test that hangs.
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
@@ -124,9 +125,6 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: now = Date.UTC(2026, 0, 1) });
   root = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-undo-"));
   git("init", "-q", "-b", "main");
-  git("config", "core.autocrlf", "false");
-  git("config", "user.name", "test");
-  git("config", "user.email", "test@example.com");
   await write("src/price.js", PRICE);
   await write("test/price.test.js", price(5));
   await cli("task", "list");

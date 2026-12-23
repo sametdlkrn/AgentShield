@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../testing/git.mts";
 
 // These tests start many processes, which can be very slow on Windows. The limit only ends a test that hangs.
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
@@ -71,7 +72,6 @@ const paths = (result: Check["result"]) => result.changedFiles.filter((file: any
 beforeEach(async () => {
   root = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-ignored-"));
   git("init", "-q");
-  git("config", "core.autocrlf", "false");
   await write("src/a.js", "1\n");
   await write("verify.js", "process.exit(0);\n");
   await write(".gitignore", ".env*\nlocal/\nnode_modules/\n*.log\n");

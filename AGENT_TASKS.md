@@ -726,4 +726,70 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/core/untestedLines.test.ts
   - src/core/untestedLines.ts
 
+### TASK-20261223201027
+- Agent: agent
+- Status: completed
+- Scope: Make the tests faster
+- Summary: 
+- Base Commit: 926f5ca72301fa2378b1eb5f6ac68c69ad8643ce
+- Contract Digest: sha256:8317fca23cf5750a168bbb8f5d4cc292058d54dd669f198e5ca29ce74078dad9
+- Ignored Files Digest: none
+- Packages Digest: sha256:a03ddd5d8f10beee2b6ce89005a61d301e6d08b42983a0feaaa60ae5de37753e
+- Allowed Untested:
+  - src/**: only starts git less often, existing tests cover the results
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands keep working
+- Acceptance Commands:
+  - npm run build
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-23T20:20:23.677Z on sha256:ea985bc825ae963df480efab70671f9d89416fc5930f55a8d77bd7b49a4e84fb: npm run build
+  - 2: exit 0 at 2026-12-23T20:25:43.619Z on sha256:ea985bc825ae963df480efab70671f9d89416fc5930f55a8d77bd7b49a4e84fb: npm test -- --bail 1
+- Allowed Files:
+  - CHANGELOG.md
+  - CONTRIBUTING.md
+  - README.md
+  - src/cli/allowedDependency.test.ts
+  - src/cli/approval.test.ts
+  - src/cli/combine.test.ts
+  - src/cli/evidence.test.ts
+  - src/cli/finish.test.ts
+  - src/cli/finish.ts
+  - src/cli/ignoredFiles.test.ts
+  - src/cli/index.test.ts
+  - src/cli/index.ts
+  - src/cli/missedCases.test.ts
+  - src/cli/regression.test.ts
+  - src/cli/release.test.ts
+  - src/cli/report.test.ts
+  - src/cli/reportLimits.test.ts
+  - src/cli/start.ts
+  - src/cli/undo.test.ts
+  - src/cli/undoBranches.test.ts
+  - src/core/claims.ts
+  - src/core/combination.ts
+  - src/core/contract.test.ts
+  - src/core/installedPackages.ts
+  - src/core/landedWork.ts
+  - src/core/pythonLines.test.ts
+  - src/core/pythonLines.ts
+  - src/core/regression.test.ts
+  - src/core/reportCollector.ts
+  - src/core/risk.ts
+  - src/core/undoPlan.ts
+  - src/core/untestedLines.test.ts
+  - src/git/branchWork.ts
+  - src/git/gitClient.ts
+  - src/git/hiddenChanges.test.ts
+  - src/git/memory.test.ts
+  - src/git/memory.ts
+  - src/git/workingTree.ts
+  - src/testing/git.mts
+  - src/testing/gitconfig
+
 <!-- AGENTSHIELD_TASKS_END -->
