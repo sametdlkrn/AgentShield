@@ -792,4 +792,31 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/testing/git.mts
   - src/testing/gitconfig
 
+### TASK-20261223204703
+- Agent: agent
+- Status: completed
+- Scope: Prepare version 0.6.0
+- Summary: 
+- Base Commit: 57c661cbebf046105d3ef459fc85c3d60230b18e
+- Contract Digest: sha256:dbe46ba3cb64c93337f880933dd91b726fb2d0304a3f14c6cda11d1a19feb9ad
+- Ignored Files Digest: none
+- Packages Digest: sha256:2958960f66fd676bbd4a259cb004fc59dd7a12a6deca6e92f3037656cecde59a
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands keep working
+- Acceptance Commands:
+  - npm run build
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-23T20:48:05.009Z on sha256:6bb49ff85a8ad7c5592b4f0ad308db1d6abf41334512d99ab7799b8594555a2c: npm run build
+  - 2: exit 0 at 2026-12-23T20:52:25.470Z on sha256:6bb49ff85a8ad7c5592b4f0ad308db1d6abf41334512d99ab7799b8594555a2c: npm test -- --bail 1
+- Allowed Files:
+  - package.json
+  - CHANGELOG.md
+  - src/utils/version.ts
+
 <!-- AGENTSHIELD_TASKS_END -->
