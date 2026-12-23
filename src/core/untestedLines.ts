@@ -210,12 +210,8 @@ export function untestedRows({ places }: UntestedLines): string[][] {
   ];
 }
 
-/** Untested lines do not affect the verdict, so they are handed to the user as one point to look at. */
-export function untestedDecisions({ places }: UntestedLines): string[] {
-  if (!places.length) {
-    return [];
-  }
+/** One entry for each file, with its first lines. */
+export function untestedByFile(places: UntestedPlace[]): string[] {
   const files = [...new Set(places.map((place) => place.file))];
-  const listed = files.slice(0, 5).map((file) => `${file} (line ${places.filter((place) => place.file === file).slice(0, 5).map(lineRange).join(", ")}${places.filter((place) => place.file === file).length > 5 ? ", ..." : ""})`);
-  return [`No test ran some of the changed code: ${listed.join("; ")}${files.length > 5 ? `; and ${files.length - 5} more file(s)` : ""}. Look at it yourself, or ask for a test.`];
+  return files.map((file) => `${file} (line ${places.filter((place) => place.file === file).slice(0, 5).map(lineRange).join(", ")}${places.filter((place) => place.file === file).length > 5 ? ", ..." : ""})`);
 }

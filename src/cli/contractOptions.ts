@@ -17,6 +17,7 @@ export interface ContractOptions {
   behaviorCommand: string[];
   allowDependency: string[];
   allowTestCheck: string[];
+  allowUntested: string[];
 }
 
 /** Adds the options that describe a task contract. Without `required`, the command itself asks for what is missing. */
@@ -34,6 +35,7 @@ export function contractOptions(command: Command, required: boolean): Command {
     .option("--behavior-command <link>", "Acceptance command that tests a behavior, e.g. \"1: 2\" for the first --preserve and second --accept (repeatable)", collect, [])
     .option("--allow-dependency <dependency>", "Dependency the agent may add, with the reason, e.g. \"zod: validates the form\" (repeatable)", collect, [])
     .option("--allow-test-check <file>", "File whose changed code may look at whether a test is running, with the reason, e.g. \"src/log.ts: no logging in tests\" (repeatable)", collect, [])
+    .option("--allow-untested <file>", "File or glob whose changed code you accept without a test that notices it, with the reason, e.g. \"src/list.ts: only tidied up\" (repeatable)", collect, [])
     .option("--summary <summary>", "Task summary", "");
 }
 
@@ -75,6 +77,7 @@ export function readContract(options: ContractOptions): CreateTaskInput {
     const { subject, text } = requireReason(value, option);
     return { name: subject, reason: text };
   });
+  const namedFiles = (values: string[], option: string) => named(values, option).map((item) => ({ ...item, name: item.name.replace(/\\/g, "/").replace(/^\.\//, "") }));
   return {
     agentName: options.agent,
     scope: options.scope,
@@ -84,6 +87,7 @@ export function readContract(options: ContractOptions): CreateTaskInput {
     acceptanceCommands: commands,
     behaviorTests: linkBehaviorTests(behaviors, commands, options.behaviorTest, options.behaviorCommand),
     allowedDependencies: named(options.allowDependency, "--allow-dependency"),
-    allowedTestChecks: named(options.allowTestCheck, "--allow-test-check").map((item) => ({ ...item, name: item.name.replace(/\\/g, "/").replace(/^\.\//, "") }))
+    allowedTestChecks: namedFiles(options.allowTestCheck, "--allow-test-check"),
+    allowedUntested: namedFiles(options.allowUntested, "--allow-untested")
   };
 }

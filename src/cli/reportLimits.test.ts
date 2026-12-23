@@ -52,7 +52,7 @@ interface Contract {
 /** Starts a task, lets `work` play the agent, and closes the task. Returns the approval code. */
 async function doTask(work: () => Promise<void>, { accept = [TEST], linked = 1, claim = "1: All tests pass" }: Contract = {}): Promise<string> {
   const { output } = await cli("task", "create", "--agent", "test", "--scope", "Round", "--files", "src/**", "--preserve", "Totals stay correct",
-    ...accept.flatMap((command) => ["--accept", command]), "--behavior-command", `1: ${linked}`);
+    ...accept.flatMap((command) => ["--accept", command]), "--behavior-command", `1: ${linked}`, "--allow-untested", "src/**: other tests cover this rule");
   await work();
   await cli("task", "complete", /TASK-\d+/.exec(output)![0], "--claim", claim);
   return /Approval code: (\S+)/.exec(output)![1];

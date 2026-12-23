@@ -51,7 +51,7 @@ async function cli(...args: string[]): Promise<{ output: string; exitCode: numbe
 
 async function createTask(files = "src/**", command = "node verify.js"): Promise<{ id: string; code: string }> {
   const { output } = await cli("task", "create", "--agent", "test", "--scope", "Work", "--files", files,
-    "--preserve", "still works", "--accept", command, "--behavior-command", "1: 1");
+    "--preserve", "still works", "--accept", command, "--behavior-command", "1: 1", "--allow-untested", "src/**: other tests cover this rule");
   return { id: /TASK-\d+/.exec(output)![0], code: /Approval code: (\S+)/.exec(output)![1] };
 }
 

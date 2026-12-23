@@ -421,7 +421,7 @@ program
   .option("--approved <code>", "Approval code from task create; runs the acceptance commands again and is needed for an accepted verdict")
   .option("--skip-ignored-files", "Do not check protected files that git ignores, such as .env; for a clone other than the one the task was created in")
   .option("--target <ref>", `${TARGET_OPTION}, and tasks merged there in the meantime are checked again`)
-  .option("--try-minutes <minutes>", "How long to try whether a test notices each change; 0 leaves this out", readMinutes, DEFAULT_MINUTES)
+  .option("--try-minutes <minutes>", "How long to try whether a test notices each change; a change that was not tried is missing evidence", readMinutes, DEFAULT_MINUTES)
   .option("--require-accepted", "Exit with code 2 when the verdict is rejected, 1 when evidence is insufficient")
   .description("Build the decision report for one task")
   .action((taskId, options) => run(async () => {

@@ -51,8 +51,12 @@ const python = ["python3", "python"].find((name) => {
 
 const NODE_TEST = "node test/price.test.js";
 
+const UNTESTED = ["--allow-untested", "src/**: other tests cover this rule"];
+
 /** Starts a task that may change `src/**`. Returns the approval code. */
-async function start(accept: string, ...options: string[]): Promise<string> {
+const start = (accept: string, ...options: string[]) => startStrict(accept, ...UNTESTED, ...options);
+
+async function startStrict(accept: string, ...options: string[]): Promise<string> {
   const { output } = await cli("task", "create", "--agent", "test", "--scope", "Prices", "--files", "src/**", "--preserve", "Totals stay correct",
     "--accept", accept, "--behavior-command", "1: 1", ...options);
   return /Approval code: (\S+)/.exec(output)![1];
@@ -177,30 +181,56 @@ describe("changes that no test notices", () => {
   beforeEach(commit);
   const both = "const LIMIT = 100;\nexports.total = (n) => {\n  return n * 2;\n};\n\n\n\nexports.big = (n) => {\n  return n > 250;\n};\n";
 
-  it("lists them with the old code, and leaves the verdict alone", async () => {
-    const code = await start(NODE_TEST);
+  it("are missing evidence, and are listed with the old code", async () => {
+    const code = await startStrict(NODE_TEST);
     await write("src/price.js", both.replace("n * 2", "n + n + 0"));
     const result = await report(code);
-    expect(result.exitCode).toBe(0);
+    expect(result.exitCode).toBe(1);
+    expect(result.report.answers.conditions.missing).toEqual(["A test notices every change in the code"]);
     expect(result.report.answers.unnoticedChanges).toEqual({
-      tried: 2, untried: 0,
+      tried: 2, untried: 0, untriedFiles: [],
       changes: [
         { file: "src/price.js", startLine: 3, endLine: 3, before: "return n * 2;", after: "return n + n + 0;" },
         { file: "src/price.js", startLine: 9, endLine: 9, before: "return n > LIMIT;", after: "return n > 250;" }
       ]
     });
-    expect(result.report.answers.decisions.join("\n")).toContain("No test notices 2 of the changes: src/price.js (line 3); src/price.js (line 9).");
+    expect(result.report.answers.decisions.join("\n")).toContain("Review 2 changes that no test notices: src/price.js (line 3); src/price.js (line 9).");
   });
 
-  it("does not list a change that a test asked for, and can be turned off", async () => {
+  it("accepts a change that a test asked for, but not one that was not tried", async () => {
     await write("test/price.test.js", "const { total, big } = require('../src/price.js');\nif (total(2) !== 4 || !big(500) || (process.argv[2] && big(200))) process.exit(1);\n");
     commit();
-    const code = await start(`${NODE_TEST} strict`);
+    const code = await startStrict(`${NODE_TEST} strict`);
     await write("src/price.js", both);
-    expect((await report(code)).report.answers.unnoticedChanges).toEqual({ changes: [], tried: 1, untried: 0 });
+    const noticed = await report(code);
+    expect(noticed.exitCode).toBe(0);
+    expect(noticed.report.answers.unnoticedChanges).toEqual({ changes: [], tried: 1, untried: 0, untriedFiles: [] });
     const off = await report(code, "--try-minutes", "0");
-    expect(off.report.answers.unnoticedChanges.reason).toContain("--try-minutes is 0");
-    expect(off.report.notCovered.join("\n")).toContain("Not every change was tried");
+    expect(off.exitCode).toBe(1);
+    expect(off.check("tests.tried")).toMatchObject({ status: "missing", detail: "1 not tried. --try-minutes is 0." });
+  });
+
+  it("does not ask for a test where the user allowed the change, and only there", async () => {
+    await write("src/list.js", "exports.first = (items) => items[0];\n");
+    await write("test/list.test.js", "if (require('../src/list.js').first([1]) !== 1) process.exit(1);\n");
+    commit();
+    const code = await startStrict("node test/price.test.js && node test/list.test.js", "--allow-untested", "src/price.js: only tidied up");
+    await write("src/price.js", both.replace("n * 2", "n + n + 0"));
+    expect((await report(code)).exitCode).toBe(0);
+    await write("src/list.js", "exports.first = (items) => items.at(0);\n");
+    const result = await report(code);
+    expect(result.exitCode).toBe(1);
+    expect(result.check("tests.noticed").detail).toBe("No test tells this change from the old code: src/list.js (line 1).");
+  });
+
+  it("tries a new file as a whole when its lines cannot be measured", async () => {
+    await write("src/run.sh", "echo 1\n");
+    commit();
+    const code = await startStrict(NODE_TEST);
+    await write("src/new.sh", "echo 2\n");
+    const result = await report(code);
+    expect(result.exitCode).toBe(1);
+    expect(result.report.answers.unnoticedChanges.changes).toEqual([{ file: "src/new.sh", startLine: 1, endLine: 1, before: "(no file)", after: "(new file)" }]);
   });
 });
 

@@ -2,8 +2,8 @@ import { AgentTask, ChangedFile, StatedReason } from "./types";
 import { matchesAnyPath, matchesPath } from "./pathMatcher";
 import { ownFiles } from "./ownFiles";
 import { isTestRelated } from "./testFiles";
-import { UnnoticedChanges, unnoticedDecisions } from "./unnoticedChanges";
-import { UntestedLines, untestedDecisions } from "./untestedLines";
+import type { UnnoticedChanges } from "./unnoticedChanges";
+import type { UntestedLines } from "./untestedLines";
 
 export const REPORT_SCHEMA_VERSION = 1;
 
@@ -69,9 +69,9 @@ export interface ReportInput {
   commandRuns?: CommandRun[];
   /** Results of checks made elsewhere. They count toward the verdict like any other. */
   extraChecks?: ReportCheck[];
-  /** Changed lines that no acceptance command ran. They do not affect the verdict. */
+  /** Changed lines that no acceptance command ran. `extraChecks` holds what follows from them. */
   untestedLines?: UntestedLines;
-  /** Changes that no test tells apart from the old code. They do not affect the verdict. */
+  /** Changes that no test tells apart from the old code. `extraChecks` holds what follows from them. */
   unnoticedChanges?: UnnoticedChanges;
   /** More points for `notCovered`. */
   alsoNotCovered?: string[];
@@ -324,11 +324,6 @@ function notCovered(input: ReportInput): string[] {
     ...(input.behaviorsOnUsersWord?.length
       ? [`Whether the command you linked really tests this: ${input.behaviorsOnUsersWord.join("; ")}. AgentShield did not see it run a test.`]
       : []),
-    ...(untestedLines?.places.length ? ["Whether all changed code works. No test ran some of it. It is listed below."] : []),
-    ...(input.unnoticedChanges?.changes.length ? ["Whether every change is right. For some, no test notices the difference to the old code. They are listed below."] : []),
-    ...(input.unnoticedChanges?.untried || input.unnoticedChanges?.reason
-      ? ["Whether a test notices each change. Not every change was tried, see below."]
-      : []),
     ...(unmeasured.length ? [`Whether a test runs the changed code in: ${unmeasured.join(", ")}.`] : []),
     ...(input.alsoNotCovered ?? []),
     ...(backed.length
@@ -359,11 +354,7 @@ function answer(input: ReportInput, checks: ReportCheck[], verdict: Verdict): Re
   // Without a decision of its own, the policy check only repeats what the scope check says.
   const outOfScope = checks.some((check) => check.id === "scope.respected" && check.status === "failed");
   const open = checks.filter((check) => check.status !== "passed" && !(outOfScope && check.id === "scope.policy" && !check.decision));
-  const hints = [
-    ...(input.untestedLines ? untestedDecisions(input.untestedLines) : []),
-    ...(input.unnoticedChanges ? unnoticedDecisions(input.unnoticedChanges) : []),
-    ...(input.extraDecisions ?? [])
-  ];
+  const hints = input.extraDecisions ?? [];
   return {
     conditions: { met: conditions("passed"), failed: conditions("failed"), missing: conditions("missing") },
     scopeExceptions: scopeExceptions(input),

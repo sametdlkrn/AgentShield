@@ -27,6 +27,7 @@ export function approvalCode(task: AgentTask, config: AgentShieldConfig): string
     ...(task.allowedDependencies ? [{ allowedDependencies: task.allowedDependencies.map((item) => [item.name, item.reason]) }] : []),
     ...(task.packagesDigest ? [{ packages: task.packagesDigest }] : []),
     ...(task.allowedTestChecks ? [{ allowedTestChecks: task.allowedTestChecks.map((item) => [item.name, item.reason]) }] : []),
+    ...(task.allowedUntested ? [{ allowedUntested: task.allowedUntested.map((item) => [item.name, item.reason]) }] : []),
     ...(task.behaviorTests ? [{ behaviorTests: task.behaviorTests.map((item) => [item.behavior, item.files, item.command ?? null]) }] : [])
   ];
   const digest = createHash("sha256").update(JSON.stringify(approved)).digest();

@@ -46,9 +46,9 @@ async function cli(...args: string[]): Promise<{ output: string; exitCode: numbe
   }
 }
 
-async function createTask(): Promise<string> {
+async function createTask(...extra: string[]): Promise<string> {
   const { output } = await cli("task", "create", "--agent", "test", "--scope", "Add subtraction", "--files", "src/**",
-    "--preserve", "add still sums two numbers", "--accept", "node verify.js", "--behavior-command", "1: 1");
+    "--preserve", "add still sums two numbers", "--accept", "node verify.js", "--behavior-command", "1: 1", ...extra);
   code = /Approval code: (\S+)/.exec(output)![1];
   return /TASK-\d+/.exec(output)![0];
 }
@@ -80,9 +80,11 @@ afterEach(async () => {
   }
 });
 
+const allowed = ["--allow-untested", "src/math.js: subtraction is tested by hand"];
+
 describe("report command", () => {
   it("accepts a committed change whose claims are backed by a passing command", async () => {
-    const id = await createTask();
+    const id = await createTask(...allowed);
     await write("src/math.js", working);
     git("add", "-A");
     git("commit", "-qm", "work");
@@ -95,15 +97,29 @@ describe("report command", () => {
     expect(result.exitCode).toBe(0);
   });
 
-  it("shows changed code that no test ran, without changing the verdict", async () => {
+  it("does not accept changed code that no test ran, unless the user allows it", async () => {
     const id = await createTask();
     await write("src/math.js", working);
     await cli("task", "complete", id, ...claims);
 
-    const { output } = await cli("report", id, "--approved", code);
-    expect(output).toContain("**Verdict: ACCEPTED**");
+    const { output, exitCode } = await cli("report", id, "--require-accepted", "--approved", code);
+    expect(exitCode).toBe(1);
+    expect(output).toContain("**Verdict: INSUFFICIENT EVIDENCE**");
     expect(output).toContain("| src/math.js | 2 (part) | (a, b) => a - b");
     expect(output).toContain("No test ran some of the changed code: src/math.js (line 2 (part)).");
+    expect(output).toContain("- Does a test notice every change in the code? **No.**");
+
+    // The task keeps its starting point, so the same work is measured again.
+    const created = await cli("task", "create", "--replaces", code, "--agent", "test", "--scope", "Add subtraction", "--files", "src/**",
+      "--preserve", "add still sums two numbers", "--accept", "node verify.js", "--behavior-command", "1: 1", ...allowed);
+    const [, newId] = /Task: (TASK-\d+)/.exec(created.output)!;
+    const newCode = /Approval code: (\S+)/.exec(created.output)![1];
+    expect(newCode).not.toBe(code);
+    await cli("task", "complete", newId, ...claims);
+    const accepted = await cli("report", "--require-accepted", "--approved", newCode);
+    expect(accepted.exitCode).toBe(0);
+    expect(accepted.output).toContain("- Whether the changed code is right in the files you allowed without a test: src/math.js (subtraction is tested by hand).");
+    expect(accepted.output).toContain("**Yes, except where you allowed it.**");
   });
 
   it("rejects when the command contradicts the claim", async () => {
@@ -141,7 +157,7 @@ describe("report command", () => {
   });
 
   it("does not count a recorded result when a file changes after the command ran", async () => {
-    const id = await createTask();
+    const id = await createTask(...allowed);
     await write("src/math.js", working);
     await cli("task", "complete", id, ...claims);
     expect((await report(id)).report.verdict).toBe("accepted");

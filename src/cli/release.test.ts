@@ -40,7 +40,7 @@ async function cli(...args: string[]): Promise<{ output: string; exitCode: numbe
 /** Starts a task whose only command needs the package "left", and returns its approval code. */
 async function startTask(command: string): Promise<string> {
   const { output } = await cli("start", "feature/a", "--scope", "Change a", "--files", "a.js", "--preserve", "still works",
-    "--accept", command, "--behavior-command", "1: 1");
+    "--accept", command, "--behavior-command", "1: 1", "--allow-untested", "a.js: other tests cover this rule");
   await fs.writeFile(path.join(root, "a.js"), "2\n");
   return /Approval code: (\S+)/.exec(output)![1];
 }
