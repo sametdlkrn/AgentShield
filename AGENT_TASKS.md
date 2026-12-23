@@ -526,4 +526,31 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/core/testCommands.ts
   - src/git/branchWork.ts
 
+### TASK-20261223142522
+- Agent: agent
+- Status: completed
+- Scope: Prepare version 0.5.0
+- Summary: 
+- Base Commit: 6590e0b58616e85509fa1d98a46fc453ab3f9e59
+- Contract Digest: sha256:31c987c542172f8df44938ba084b5fc784d102264bf4a1c3884b334978bbeebb
+- Ignored Files Digest: none
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands keep working
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-23T14:26:22.362Z on sha256:0310b2792ac86abd0180a1a657372f3e96e23cf4b718271836f10fa85d5b1c74: npm run build
+  - 2: exit 0 at 2026-12-23T14:32:51.142Z on sha256:0310b2792ac86abd0180a1a657372f3e96e23cf4b718271836f10fa85d5b1c74: npm test
+- Allowed Files:
+  - package.json
+  - CHANGELOG.md
+  - README.md
+  - src/utils/version.ts
+
 <!-- AGENTSHIELD_TASKS_END -->
