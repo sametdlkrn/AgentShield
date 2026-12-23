@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `start` and `task create` record the installed packages in `node_modules` and Python environments. `report` compares them, and a change that no dependency file explains gives `insufficient_evidence`. Tasks created by an older version have no record; the report says so.
+- Changed code that looks at whether a test is running, such as `"pytest" in sys.modules` or `NODE_ENV === "test"`, gives `insufficient_evidence`. New option `--allow-test-check "<file>: <reason>"`.
+- A package that changed Python code imports for the first time but that no dependency file lists gives `insufficient_evidence`.
+- Changed lines that no test ran are now listed for Python too, from version 3.11 on.
+- The report puts the old code back, one change at a time, and lists the changes that no test notices. This does not affect the verdict and takes up to three minutes more. New option `--try-minutes`. JSON output adds `answers.unnoticedChanges`.
+- Commands run by AgentShield always compile Python source again, so an outdated file in `__pycache__` can no longer hide a change.
 - `report --approved` no longer accepts a task when no command runs the tests the project already has, or when a behavior is linked to a command that does not look at the code. Before, broken code was accepted behind a command such as `node -e 0` or an empty build script.
 - The report lists directly under the verdict what it does not cover: ignored files that were skipped, as on GitHub, changed files in `ignorePaths`, changed code that no test ran, a behavior whose command was not seen to run a test, and the text of the agent's claims. JSON output adds `notCovered`.
 - "Verified" and "proven" no longer read as if the text of a claim had been checked. The report and `finish` say that the linked command passed.

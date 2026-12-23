@@ -2,6 +2,7 @@ import { AgentTask, ChangedFile, StatedReason } from "./types";
 import { matchesAnyPath, matchesPath } from "./pathMatcher";
 import { ownFiles } from "./ownFiles";
 import { isTestRelated } from "./testFiles";
+import { UnnoticedChanges, unnoticedDecisions, unnoticedRows } from "./unnoticedChanges";
 import { UntestedLines, untestedDecisions, untestedRows } from "./untestedLines";
 
 export const REPORT_SCHEMA_VERSION = 1;
@@ -70,6 +71,10 @@ export interface ReportInput {
   extraChecks?: ReportCheck[];
   /** Changed lines that no acceptance command ran. They do not affect the verdict. */
   untestedLines?: UntestedLines;
+  /** Changes that no test tells apart from the old code. They do not affect the verdict. */
+  unnoticedChanges?: UnnoticedChanges;
+  /** More points for `notCovered`. */
+  alsoNotCovered?: string[];
   /** Points for the user to judge that do not affect the verdict. */
   extraDecisions?: string[];
   /** Behaviors that rest on a command that was not seen to run a test. */
@@ -99,6 +104,8 @@ export interface ReportAnswers {
   commandRuns: CommandRun[];
   /** Null when nobody looked for them. */
   untestedLines: UntestedLines | null;
+  /** Null when nobody looked for them. */
+  unnoticedChanges: UnnoticedChanges | null;
   decisions: string[];
 }
 
@@ -315,7 +322,12 @@ function notCovered(input: ReportInput): string[] {
       ? [`Whether the linked command really tests this: ${input.behaviorsOnUsersWord.join("; ")}. AgentShield did not see it run a test.`]
       : []),
     ...(untestedLines?.places.length ? ["Changed code that no test ran. It is listed below."] : []),
+    ...(input.unnoticedChanges?.changes.length ? ["Changes that no test tells apart from the old code. They are listed below."] : []),
+    ...(input.unnoticedChanges?.untried || input.unnoticedChanges?.reason
+      ? ["Whether a test notices each change. Not every change was tried, see below."]
+      : []),
     ...(unmeasured.length ? [`Whether a test runs the changed code in: ${unmeasured.join(", ")}.`] : []),
+    ...(input.alsoNotCovered ?? []),
     ...(backed.length
       ? ["Whether the agent's claims are true as written. AgentShield knows that the linked command passed. It does not read or judge the text of a claim."]
       : [])
@@ -348,10 +360,12 @@ function answer(input: ReportInput, checks: ReportCheck[], verdict: Verdict): Re
     claims: { proven: claims("passed"), disproven: claims("failed"), unproven: claims("missing") },
     commandRuns: input.commandRuns ?? [],
     untestedLines: input.untestedLines ?? null,
+    unnoticedChanges: input.unnoticedChanges ?? null,
     decisions: [
       // One cause can leave several checks open. The user decides on it once.
       ...new Set(open.sort((a, b) => Number(b.status === "failed") - Number(a.status === "failed")).map((check) => decisionFor(check, look))),
       ...(input.untestedLines ? untestedDecisions(input.untestedLines) : []),
+      ...(input.unnoticedChanges ? unnoticedDecisions(input.unnoticedChanges) : []),
       ...(input.extraDecisions ?? []),
       ...(verdict === "accepted" ? ["Every check passed. Read above what the verdict does not cover, review the change, and decide whether to merge it."] : [])
     ]
@@ -426,7 +440,7 @@ function bullets(label: string, items: string[]): string[] {
   return items.length ? [`- ${label} (${items.length}):`, ...items.map((item) => `  - ${inline(item)}`)] : [];
 }
 
-function renderAnswers({ conditions, scopeExceptions: exceptions, claims, commandRuns, untestedLines, decisions }: ReportAnswers): string[] {
+function renderAnswers({ conditions, scopeExceptions: exceptions, claims, commandRuns, untestedLines, unnoticedChanges, decisions }: ReportAnswers): string[] {
   const orNone = (lines: string[], none: string) => (lines.length ? lines : [none]);
   return [
     "## What do you need to decide?",
@@ -472,6 +486,10 @@ function renderAnswers({ conditions, scopeExceptions: exceptions, claims, comman
     "## Which changed lines did no test run?",
     "",
     ...renderUntestedLines(untestedLines),
+    "",
+    "## Which changes does no test notice?",
+    "",
+    ...renderUnnoticedChanges(unnoticedChanges),
     ""
   ];
 }
@@ -493,6 +511,29 @@ function renderUntestedLines(lines: UntestedLines | null): string[] {
     ...(unmeasured.length
       ? [...(places.length || notes.length ? [""] : []), ...bullets("Not measured", unmeasured.map(({ file, reason }) => `${file}: ${reason}.`))]
       : [])
+  ];
+}
+
+function renderUnnoticedChanges(unnoticed: UnnoticedChanges | null): string[] {
+  if (!unnoticed) {
+    return ["Not tried."];
+  }
+  const { changes, tried, untried, reason } = unnoticed;
+  if (reason) {
+    return [inline(reason)];
+  }
+  if (!tried && !untried) {
+    return ["No change in existing code that could be tried."];
+  }
+  return [
+    ...(changes.length
+      ? [
+        "AgentShield put the old code back at these places, one at a time, and every command still passed. So nobody checked that the new code is right there. In a pure refactoring that is expected. This does not affect the verdict.",
+        "",
+        ...table(["File", "Line", "Before", "Now"], unnoticedRows(unnoticed))
+      ]
+      : tried ? [`None found in ${tried} change(s): with the old code put back, a command failed each time.`] : []),
+    ...(untried ? [...(tried ? [""] : []), `Not tried, because the time was up: ${untried} change(s). Allow more with --try-minutes.`] : [])
   ];
 }
 

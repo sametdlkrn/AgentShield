@@ -4,6 +4,7 @@ import fs from "fs-extra";
 import { AgentShieldConfig, AgentTask, AllowedDependency, BehaviorTest, StatedReason, TaskOverlap } from "./types";
 import { defaultConfig } from "../config/config";
 import { snapshotIgnoredFiles } from "./ignoredFiles";
+import { recordPackages } from "./installedPackages";
 import {
   evaluateClaims, isAccepted, parseClaims, parseEvidence, parseReason, renderClaims, renderEvidence, renderReasons, runAcceptanceCommands
 } from "./claims";
@@ -17,11 +18,11 @@ export const START = "<!-- AGENTSHIELD_TASKS_START -->";
 export const END = "<!-- AGENTSHIELD_TASKS_END -->";
 const NONE = "(none)";
 // A list section ends where the next of these fields starts.
-const CONTRACT_FIELDS = ["Base Commit", "Contract Digest", "Ignored Files Digest", "Allowed Dependencies", "Behavior Tests", "Protected Behaviors", "Acceptance Commands", "Claims", "Evidence", "Reasons", "Allowed Files"];
+const CONTRACT_FIELDS = ["Base Commit", "Contract Digest", "Ignored Files Digest", "Packages Digest", "Allowed Dependencies", "Allowed Test Checks", "Behavior Tests", "Protected Behaviors", "Acceptance Commands", "Claims", "Evidence", "Reasons", "Allowed Files"];
 
 export type CreateTaskInput =
   Pick<AgentTask, "agentName" | "scope" | "summary" | "allowedFiles"> &
-  Partial<Pick<AgentTask, "protectedBehaviors" | "acceptanceCommands" | "allowedDependencies" | "behaviorTests">>;
+  Partial<Pick<AgentTask, "protectedBehaviors" | "acceptanceCommands" | "allowedDependencies" | "allowedTestChecks" | "behaviorTests">>;
 
 export async function ensureTasksFile(root: string): Promise<string> {
   const target = path.join(root, TASKS_FILE);
@@ -68,6 +69,8 @@ function digestContract(task: AgentTask): string {
     ...(task.ignoredFilesDigest ? [`ignored files ${task.ignoredFilesDigest}`] : []),
     ...(task.claims && task.evidence ? [renderClaims(task.claims, task.evidence), renderEvidence(task.evidence)] : []),
     ...(task.allowedDependencies ? [{ allowedDependencies: dependencyLines(task.allowedDependencies) }] : []),
+    ...(task.packagesDigest ? [`packages ${task.packagesDigest}`] : []),
+    ...(task.allowedTestChecks ? [{ allowedTestChecks: dependencyLines(task.allowedTestChecks) }] : []),
     ...(task.behaviorTests ? [{ behaviorTests: behaviorTestLines(task, task.behaviorTests) }] : []),
     ...(task.reasons ? [{ reasons: renderReasons(task.reasons) }] : [])
   ];
@@ -103,6 +106,8 @@ ${task.reasons ? `- Reasons:\n${listToMarkdown(renderReasons(task.reasons))}\n` 
 - Base Commit: ${task.baseCommit ?? NONE}
 - Contract Digest: ${task.contractDigest ?? NONE}
 ${task.ignoredFilesDigest ? `- Ignored Files Digest: ${task.ignoredFilesDigest}\n` : ""}${
+  task.packagesDigest ? `- Packages Digest: ${task.packagesDigest}\n` : ""}${
+  task.allowedTestChecks ? `- Allowed Test Checks:\n${listToMarkdown(dependencyLines(task.allowedTestChecks))}\n` : ""}${
   task.allowedDependencies ? `- Allowed Dependencies:\n${listToMarkdown(dependencyLines(task.allowedDependencies))}\n` : ""}${
   task.behaviorTests ? `- Behavior Tests:\n${listToMarkdown(behaviorTestLines(task, task.behaviorTests))}\n` : ""}- Protected Behaviors:
 ${listToMarkdown(task.protectedBehaviors)}
@@ -144,7 +149,10 @@ export function parseTasks(markdown: string): AgentTask[] {
     const hasOutcome = lines.some((line) => line.startsWith("- Evidence:"));
     const ignoredFilesDigest = optionalField("Ignored Files Digest");
     const reasons = (name: string) => list(name).flatMap((line) => parseReason(line) ?? []);
-    const allowedDependencies = reasons("Allowed Dependencies").map((item) => ({ name: item.subject, reason: item.text }));
+    const packagesDigest = optionalField("Packages Digest");
+    const named = (name: string) => reasons(name).map((item) => ({ name: item.subject, reason: item.text }));
+    const allowedDependencies = named("Allowed Dependencies");
+    const allowedTestChecks = named("Allowed Test Checks");
     const behaviorTests = parseBehaviorTests(list("Behavior Tests"), list("Protected Behaviors"), list("Acceptance Commands"));
     const statedReasons = reasons("Reasons");
     const status = field("Status") === "completed" ? "completed" : "active";
@@ -160,6 +168,8 @@ export function parseTasks(markdown: string): AgentTask[] {
       acceptanceCommands: list("Acceptance Commands"),
       allowedFiles: list("Allowed Files"),
       ...(ignoredFilesDigest ? { ignoredFilesDigest } : {}),
+      ...(packagesDigest ? { packagesDigest } : {}),
+      ...(allowedTestChecks.length ? { allowedTestChecks } : {}),
       ...(allowedDependencies.length ? { allowedDependencies } : {}),
       ...(behaviorTests.length ? { behaviorTests } : {}),
       ...(statedReasons.length ? { reasons: statedReasons } : {}),
@@ -212,10 +222,12 @@ export async function createTask(
     protectedBehaviors: (input.protectedBehaviors ?? []).map(singleLine).filter(Boolean),
     acceptanceCommands: (input.acceptanceCommands ?? []).map(cleanCommand).filter(Boolean),
     ...(input.allowedDependencies?.length ? { allowedDependencies: input.allowedDependencies } : {}),
+    ...(input.allowedTestChecks?.length ? { allowedTestChecks: input.allowedTestChecks } : {}),
     ...(input.behaviorTests?.length ? { behaviorTests: input.behaviorTests } : {}),
     baseCommit: replaced ? replaced.baseCommit : await getHeadCommit(root),
     contractDigest: null,
     ignoredFilesDigest: replaced ? replaced.ignoredFilesDigest : await snapshotIgnoredFiles(root, config),
+    packagesDigest: replaced ? replaced.packagesDigest : await recordPackages(root),
     id: `TASK-${new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14)}`,
     status: "active"
   };

@@ -17,6 +17,9 @@ const CONFIG_FILE = new RegExp(
   "|vitest\\.workspace\\.\\w+|\\.mocharc(\\.\\w+)?|pytest\\.ini|tox\\.ini|noxfile\\.py|\\.rspec|phpunit(\\.\\w+)*\\.xml)$"
 );
 
+/** A file with program code, in any common language. */
+export const CODE_FILE = /\.([cm]?[jt]sx?|vue|svelte|py|go|rs|rb|java|kts?|scala|groovy|cs|fs|vb|php|swift|dart|exs?|lua|pl|c|cc|cpp|h|hpp|sh|ps1)$/i;
+
 /** A file that holds test cases, judged by the naming conventions of common test runners. */
 export function isTestFile(file: string): boolean {
   return TEST_FILE_PATTERNS.some((pattern) => pattern.test(file));
