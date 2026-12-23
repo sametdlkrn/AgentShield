@@ -553,4 +553,37 @@ Tasks define what each AI coding agent is allowed to touch.
   - README.md
   - src/utils/version.ts
 
+### TASK-20261223154415
+- Agent: agent
+- Status: completed
+- Scope: Show what a verdict does not cover
+- Summary: 
+- Base Commit: e7e89567a88de5af173b2d1923198e62302a0f98
+- Contract Digest: sha256:78723884553161b4dc97a6fba81719139b755ff2625fedb9c77a0cbffb789852
+- Ignored Files Digest: none
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands keep working
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-23T15:44:59.579Z on sha256:945641c5de81b5d6a5c04d89ffa572b1191970e0855b765882ed0e3959e319ac: npm run build
+  - 2: exit 0 at 2026-12-23T15:52:53.803Z on sha256:945641c5de81b5d6a5c04d89ffa572b1191970e0855b765882ed0e3959e319ac: npm test
+- Allowed Files:
+  - CHANGELOG.md
+  - README.md
+  - docs/github-checks.md
+  - src/cli/combine.test.ts
+  - src/cli/output.ts
+  - src/cli/reportLimits.test.ts
+  - src/core/regression.ts
+  - src/core/report.ts
+  - src/core/reportCollector.ts
+  - src/core/reportIgnored.test.ts
+
 <!-- AGENTSHIELD_TASKS_END -->

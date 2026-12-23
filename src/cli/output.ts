@@ -351,6 +351,10 @@ export function printTaskOutcome(task: AgentTask): void {
     console.log(`- ${color[claim.status](claim.status.toUpperCase())} ${claim.text}${claim.command ? ` [${claim.command}]` : ""}`);
   }
 
+  if (claims.some((claim) => claim.status === "verified")) {
+    console.log("VERIFIED means that the linked command passed. The text of the claim itself was not checked.");
+  }
+
   if (task.reasons?.length) {
     console.log(pc.bold("Reasons given, not verified:"));
     for (const reason of task.reasons) {
