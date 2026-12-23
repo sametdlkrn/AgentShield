@@ -1,5 +1,6 @@
 import { AgentTask, ChangedFile, StatedReason } from "./types";
 import { matchesAnyPath, matchesPath } from "./pathMatcher";
+import { UntestedLines, untestedDecisions, untestedRows } from "./untestedLines";
 
 export const REPORT_SCHEMA_VERSION = 1;
 
@@ -63,6 +64,8 @@ export interface ReportInput {
   commandRuns?: CommandRun[];
   /** Results of checks made elsewhere. They count toward the verdict like any other. */
   extraChecks?: ReportCheck[];
+  /** Changed lines that no acceptance command ran. They do not affect the verdict. */
+  untestedLines?: UntestedLines;
   /** Points for the user to judge that do not affect the verdict. */
   extraDecisions?: string[];
 }
@@ -88,6 +91,8 @@ export interface ReportAnswers {
   scopeExceptions: ScopeException[];
   claims: { proven: string[]; disproven: string[]; unproven: string[] };
   commandRuns: CommandRun[];
+  /** Null when nobody looked for them. */
+  untestedLines: UntestedLines | null;
   decisions: string[];
 }
 
@@ -286,9 +291,11 @@ function answer(input: ReportInput, checks: ReportCheck[], verdict: Verdict): Re
     scopeExceptions: scopeExceptions(input),
     claims: { proven: claims("passed"), disproven: claims("failed"), unproven: claims("missing") },
     commandRuns: input.commandRuns ?? [],
+    untestedLines: input.untestedLines ?? null,
     decisions: [
       // One cause can leave several checks open. The user decides on it once.
       ...new Set(open.sort((a, b) => Number(b.status === "failed") - Number(a.status === "failed")).map(decisionFor)),
+      ...(input.untestedLines ? untestedDecisions(input.untestedLines) : []),
       ...(input.extraDecisions ?? []),
       ...(verdict === "accepted" ? ["Every condition is met. Review the change and decide whether to merge it."] : [])
     ]
@@ -362,7 +369,7 @@ function bullets(label: string, items: string[]): string[] {
   return items.length ? [`- ${label} (${items.length}):`, ...items.map((item) => `  - ${inline(item)}`)] : [];
 }
 
-function renderAnswers({ conditions, scopeExceptions: exceptions, claims, commandRuns, decisions }: ReportAnswers): string[] {
+function renderAnswers({ conditions, scopeExceptions: exceptions, claims, commandRuns, untestedLines, decisions }: ReportAnswers): string[] {
   const orNone = (lines: string[], none: string) => (lines.length ? lines : [none]);
   return [
     "## What do you need to decide?",
@@ -404,7 +411,31 @@ function renderAnswers({ conditions, scopeExceptions: exceptions, claims, comman
         run.command, run.onDeliveredCode ? "Yes" : "No, or not shown", String(run.exitCode ?? "none"), run.ranAt ?? "Never"
       ]))
       : ["The task sets no acceptance command."]),
+    "",
+    "## Which changed lines did no test run?",
+    "",
+    ...renderUntestedLines(untestedLines),
     ""
+  ];
+}
+
+function renderUntestedLines(lines: UntestedLines | null): string[] {
+  if (!lines) {
+    return ["Not measured."];
+  }
+  const { measured, places, unmeasured, notes } = lines;
+  return [
+    ...(places.length
+      ? [
+        "No acceptance command ran this code, so nothing shows that it works. This does not affect the verdict. Code that runs only in a browser is listed too.",
+        "",
+        ...table(["File", "Line", "Did not run"], untestedRows(lines))
+      ]
+      : measured && !notes.length ? ["None found. A line that ran can still be wrong: a test must also check its result."] : []),
+    ...notes.flatMap((note, index) => [...(places.length || index ? [""] : []), inline(note)]),
+    ...(unmeasured.length
+      ? [...(places.length || notes.length ? [""] : []), ...bullets("Not measured", unmeasured.map(({ file, reason }) => `${file}: ${reason}.`))]
+      : [])
   ];
 }
 

@@ -424,4 +424,41 @@ Tasks define what each AI coding agent is allowed to touch.
   - README.md
   - CHANGELOG.md
 
+### TASK-20261223105311
+- Agent: claude
+- Status: completed
+- Scope: Show changed lines that no test ran
+- Summary: 
+- Base Commit: 2b8e253e6c33e4479461b321e803ccd3513236ff
+- Contract Digest: sha256:b01ad6837ad4fbcdc99883c30f13ffa1794acd875d8aa8d39f28bc390f2d6c83
+- Ignored Files Digest: none
+- Allowed Dependencies:
+  - @babel/parser: reads the changed files to find the lines that no test ran
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands keep working
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-23T10:56:04.933Z on sha256:c1c36aad0338e3eac4d95c63fb49316b25fdeb4cebfb4c6ad7f2e40c50e047ec: npm run build
+  - 2: exit 0 at 2026-12-23T11:09:31.573Z on sha256:c1c36aad0338e3eac4d95c63fb49316b25fdeb4cebfb4c6ad7f2e40c50e047ec: npm test
+- Allowed Files:
+  - src/core/probes.ts
+  - src/core/probes.test.ts
+  - src/core/untestedLines.ts
+  - src/core/untestedLines.test.ts
+  - src/core/claims.ts
+  - src/core/report.ts
+  - src/core/reportCollector.ts
+  - src/cli/report.test.ts
+  - package.json
+  - package-lock.json
+  - README.md
+  - CHANGELOG.md
+
 <!-- AGENTSHIELD_TASKS_END -->
