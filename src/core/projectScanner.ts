@@ -1,5 +1,5 @@
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { AgentShieldConfig } from "./types";
 import { relativeProjectPath, shouldSkipPath, toPosixPath } from "../utils/paths";
 

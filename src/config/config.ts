@@ -1,5 +1,5 @@
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { z } from "zod";
 import { AgentShieldConfig, RiskLevel } from "../core/types";
 
@@ -46,7 +46,7 @@ export function parseConfig(raw: unknown): AgentShieldConfig {
 export async function writeDefaultConfig(root: string): Promise<string> {
   const target = path.join(root, CONFIG_FILE);
   if (!(await fs.pathExists(target))) {
-    await fs.writeJson(target, defaultConfig, { spaces: 2 });
+    await fs.writeJson(target, defaultConfig);
   }
   return target;
 }

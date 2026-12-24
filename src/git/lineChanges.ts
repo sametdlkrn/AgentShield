@@ -1,5 +1,5 @@
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { isPackageManifest } from "../core/testFiles";
 import { GitRunner } from "./workingTree";
 
@@ -13,7 +13,7 @@ export interface ProjectAtCommit {
 
 /** `git` must run at `topLevel`. */
 export async function projectAtCommit(git: GitRunner, topLevel: string, root: string, commit: string): Promise<ProjectAtCommit> {
-  const relative = path.relative(await fs.realpath.native(topLevel), await fs.realpath.native(root)).split(path.sep).join("/");
+  const relative = path.relative(await fs.realpath(topLevel), await fs.realpath(root)).split(path.sep).join("/");
   const repositoryFiles = (await git(["ls-tree", "-r", "-z", "--name-only", commit])).split("\0").filter(Boolean);
   return {
     prefix: relative ? `${relative}/` : "",

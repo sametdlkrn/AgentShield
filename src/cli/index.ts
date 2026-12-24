@@ -2,7 +2,7 @@
 import path from "node:path";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { Command, InvalidArgumentError } from "commander";
 import pc from "picocolors";
 import { simpleGit } from "simple-git";

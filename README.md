@@ -270,6 +270,18 @@ You need these only to change a task or to work without `start` and `finish`.
 - AgentShield is developed with AgentShield. The task records are in [AGENT_TASKS.md](AGENT_TASKS.md).
 - The checks are fixed rules and the commands you chose. No AI model judges the work.
 
+**What package scanners report**
+
+Scanners such as [Socket](https://socket.dev/npm/package/agentshield-contract) list what a package is able to do. These alerts are not known vulnerabilities. For AgentShield they are right, and this is why:
+
+| Alert | Why AgentShield does it |
+| --- | --- |
+| Shell access | It runs the commands you wrote into the task, such as `npm test`, in the shell, because running them is the check. It also starts git and, for Python projects, Python. A report on work you do not trust runs that code, so read [what it cannot do](#can-you-trust-it) first. |
+| Environment variable access | It reads the folders of Claude Code and Codex (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), your Node.js and git settings, and on GitHub the approval codes and the pull request. Git and your commands get your environment variables too, as when you start them yourself. |
+| URL strings | The code holds one address, `github.com`. It builds the links to your repository that you see in the terminal. AgentShield does not open them. |
+
+Neither AgentShield nor the packages it installs contain code that opens a network connection. Git does, and your own commands can.
+
 **What it cannot do**
 
 - It is not a lock. [`guard`](#a-quick-look-while-the-agent-works) stops direct edits by Claude Code and Codex, but not changes made from the terminal or by other agents. The report shows afterwards what happened.

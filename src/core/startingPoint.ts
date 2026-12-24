@@ -1,5 +1,5 @@
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { withHonestGit } from "../git/workingTree";
 import { runAcceptanceCommands } from "./claims";
 import { copyCommit } from "./originalTests";
@@ -13,7 +13,7 @@ export async function runOnStartingCode(root: string, task: AgentTask): Promise<
     throw new Error("The task record holds no starting commit.");
   }
   return withHonestGit(root, async (git, _ordinary, topLevel) => {
-    const relative = path.relative(await fs.realpath.native(topLevel), await fs.realpath.native(root)).split(path.sep).join("/");
+    const relative = path.relative(await fs.realpath(topLevel), await fs.realpath(root)).split(path.sep).join("/");
     const files = (await git(["ls-tree", "-r", "-z", "--name-only", base])).split("\0").filter(Boolean);
     const packageFolders = files.filter(isPackageManifest).map((file) => path.posix.dirname(file));
     const copy = await copyCommit(git, topLevel, relative ? `${relative}/` : "", base, [], packageFolders);

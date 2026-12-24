@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { findGitDirectory, listIgnored } from "../git/workingTree";
 import { matchesAnyPath } from "./pathMatcher";
 import { AgentShieldConfig, AgentTask, ChangedFile } from "./types";

@@ -52,6 +52,10 @@ The tests start many programs, so running all of them takes a while, above all o
 
 A test that starts git imports `src/testing/git.mts`, which gives every computer the same git settings.
 
+## Releases
+
+Only the maintainer releases. After the pull request with the new version is merged, create a GitHub release with the tag `v<version>` on `main`. [publish.yml](.github/workflows/publish.yml) tests and packs it and stages it on npm. The version is public once it is approved under **Staged Packages** on npmjs.com.
+
 ## Guidelines
 
 - Keep changes scoped and modular.

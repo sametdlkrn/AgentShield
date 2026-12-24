@@ -1,5 +1,5 @@
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { LineChange, lineChanges, projectAtCommit } from "../git/lineChanges";
 import { withHonestGit } from "../git/workingTree";
 import { evidenceStatus, runWithin, withFreshPython } from "./claims";

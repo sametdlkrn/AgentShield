@@ -21,3 +21,4 @@ Security-sensitive areas include:
 - `revert-unrelated` asks for confirmation before reverting tracked files.
 - Risk checks are deterministic and local.
 - No project source code is sent to a remote service by AgentShield.
+- From version 0.7.1 on, npm versions are built from a tag on `main` by [publish.yml](.github/workflows/publish.yml). No npm key is stored, and the maintainer approves each version with a second factor. `npm audit signatures` checks the origin of an installed version.

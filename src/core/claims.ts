@@ -1,7 +1,7 @@
 import { ChildProcess, spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { forgetGitState } from "../git/memory";
 import { ClaimStatus, CommandEvidence, StatedReason, TaskClaim } from "./types";
 

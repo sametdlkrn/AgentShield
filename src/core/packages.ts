@@ -1,5 +1,5 @@
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 
 /** True when the project lists packages but none are installed, so a failed command may say nothing about the code. */
 export async function lacksPackages(root: string): Promise<boolean> {

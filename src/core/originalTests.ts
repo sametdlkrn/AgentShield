@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { GitRunner } from "../git/workingTree";
 
 export interface ProjectCopy {
@@ -47,7 +47,7 @@ async function applyCurrentFiles(root: string, copyRoot: string, files: string[]
     }
   }
   for (const file of present) {
-    await replaceInCopy({ root: copyRoot }, file, (target) => fs.copy(path.join(root, file), target, { dereference: false }));
+    await replaceInCopy({ root: copyRoot }, file, (target) => fs.copy(path.join(root, file), target));
   }
 }
 
@@ -57,8 +57,8 @@ async function applyCurrentFiles(root: string, copyRoot: string, files: string[]
  * `git` must be the runner of withHonestGit: it runs at `topLevel` and uses an index of its own.
  */
 export async function copyCommit(git: GitRunner, topLevel: string, prefix: string, commit: string, currentFiles: string[], packageFolders: string[]): Promise<ProjectCopy> {
-  // Native, so that Windows short names such as RUNNER~1 do not make one folder look like two.
-  const realPath = (target: string) => fs.realpath.native(target);
+  // Resolves Windows short names too, so that names such as RUNNER~1 do not make one folder look like two.
+  const realPath = (target: string) => fs.realpath(target);
   const repository = await realPath(topLevel);
   const directory = await realPath(await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-tests-")));
   const links: string[] = [];

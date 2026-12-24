@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { forgetGitState, rememberObject, rememberState } from "./memory";
 
 /** Commands git-lfs installs itself. Any other content filter could show git the old content of a changed file. */

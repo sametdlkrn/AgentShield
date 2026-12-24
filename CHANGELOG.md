@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1
+
+- AgentShield no longer needs `fs-extra`. It uses the file functions of Node.js, so installing it brings in four packages fewer. Commands and verdicts are the same.
+- New versions are built and tested on GitHub and wait on npm until the maintainer approves them with a second factor. No npm key is stored. npm shows which commit a version was built from.
+- The README explains the alerts that package scanners such as Socket show for AgentShield.
+
 ## 0.7.0
 
 - New command `guard on`: Claude Code and Codex are stopped when they edit a file outside the active task, and hear why. When they end their turn, they are told once which changes the task does not allow. Changes made from the terminal are not stopped, and the verdict still comes from `report`. `guard` shows when each agent last asked about an edit, because the settings alone do not show that an agent uses them. `guard off` removes it.

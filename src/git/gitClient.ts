@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { ChangedFile } from "../core/types";
 import { gitLayout, GitRunner, isOutsideRepository, listHiddenUntracked, userGit, withHonestGit } from "./workingTree";
 

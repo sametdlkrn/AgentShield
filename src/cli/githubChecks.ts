@@ -1,4 +1,4 @@
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { loadConfig } from "../config/config";
 import { normalizeApprovalCode } from "../core/approval";
 import { checkBeforeMerge, parseApprovals, premergeExitCode, renderPremerge } from "../core/premerge";

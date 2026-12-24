@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { findGitDirectory, gitLayout, userGit } from "../git/workingTree";
 import { isLockfile, isPackageJson, OTHER_MANIFESTS } from "./dependencies";
 import { matchesAnyPath } from "./pathMatcher";
@@ -28,8 +28,8 @@ async function packageFolders(root: string): Promise<string[]> {
     (await userGit(topLevel)(["ls-files", "--others", ...options, "--directory", "-z"])).split("\0").filter((entry) => entry.endsWith("/"));
   // The second list opens folders that hold tracked files next to ignored ones.
   const folders = new Set([...await list(), ...await list("--ignored", "--exclude-standard")].map((entry) => path.join(topLevel, entry)));
-  const realRoot = await fs.realpath.native(root);
-  const realTop = await fs.realpath.native(topLevel);
+  const realRoot = await fs.realpath(root);
+  const realTop = await fs.realpath(topLevel);
   const found = new Set<string>();
   const add = async (folder: string) => {
     const isPackages = path.basename(folder) === "node_modules"

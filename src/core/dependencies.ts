@@ -1,6 +1,6 @@
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { readFilesAtCommit } from "../git/gitClient";
 import { AgentTask, ChangedFile } from "./types";
 

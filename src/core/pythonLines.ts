@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { forgetGitState } from "../git/memory";
 import type { UnrunPlace } from "./probes";
 import { PYTHON_LISTENER, PYTHON_READER } from "./pythonScripts";
