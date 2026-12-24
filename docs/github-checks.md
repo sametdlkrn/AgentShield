@@ -55,7 +55,29 @@ git push
 
 The approval code stays the same. Both checks run again on the combined code. They measure only what this branch adds to the default branch, and the report also runs the commands of the tasks that were merged in the meantime. The premerge check tests open branches together before the first one is merged. To do it on your computer, use `agentshield premerge` or `agentshield combine`.
 
-A branch without a line fails all three checks, and so does a pull request from a fork.
+A branch without a line fails all three checks.
+
+## A pull request from a fork
+
+It cannot pass the scope check, which refuses to fetch code from a fork. With that check mandatory, it cannot be merged directly. Do not relax the check for it. Bring the change into a branch of your own instead:
+
+1. Read the whole change on GitHub first, above all `package.json`, the lockfile, `.github/` and `scripts/`. The next steps run this code on your computer.
+2. Start a task that allows only the files the change needs, and add the approval line to `AGENTSHIELD_APPROVALS` as usual:
+
+   ```bash
+   agentshield start contrib/42
+   ```
+
+3. Merge the pull request into that branch, here number 42, and finish the task:
+
+   ```bash
+   git fetch origin pull/42/head
+   git merge --no-ff --no-edit FETCH_HEAD
+   agentshield finish
+   ```
+
+   A file outside the task stops `finish`, also when it came with the merge.
+4. Open the pull request from `contrib/42` and merge it with a merge commit, not with squash or rebase. The contributor's commits then keep their author, and GitHub marks the original pull request as merged.
 
 ## What this does not cover
 

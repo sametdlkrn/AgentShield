@@ -846,4 +846,32 @@ Tasks define what each AI coding agent is allowed to touch.
   - CHANGELOG.md
   - docs/demo.gif
 
+### TASK-20261224103938
+- Agent: agent
+- Status: completed
+- Scope: Contribution rules
+- Summary: 
+- Base Commit: 9ad8af9f2b2020c615bbef5771ad76d028186dd1
+- Contract Digest: sha256:9898fa1f7d758d7042f8df6507703bc2243251d9ba3a74d1952b104c42448181
+- Ignored Files Digest: none
+- Packages Digest: sha256:ed4bcff65efc644d92d229d67eba3eb55ada4b870b3d2a4c682b9b6bde9296fe
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 2: Existing tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-24T10:48:32.821Z on sha256:1c0bbd76f086e77df4d54c26a49f140701aa3d2662d0ce7d80c3b8403191b76a: npm run build
+  - 2: exit 0 at 2026-12-24T11:03:19.011Z on sha256:1c0bbd76f086e77df4d54c26a49f140701aa3d2662d0ce7d80c3b8403191b76a: npm test -- --bail 1
+- Allowed Files:
+  - CONTRIBUTING.md
+  - docs/github-checks.md
+  - .gitignore
+  - .github/pull_request_template.md
+  - .github/ISSUE_TEMPLATE/feature_request.md
+
 <!-- AGENTSHIELD_TASKS_END -->
