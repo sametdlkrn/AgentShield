@@ -108,6 +108,8 @@ You run both commands yourself, in any git repository with at least one commit.
 
 **Before the agent starts**, run `agentshield start`. It asks you for each part of the task, creates a branch, and shows an approval code. Keep the code where the agent cannot change it, for example in a note on your phone.
 
+**While the agent works**, AgentShield can stop Claude Code and Codex at a file outside the task. Switch this on once for your computer with `agentshield guard on`; see [guard](#a-quick-look-while-the-agent-works).
+
 **When the agent says it is done**, run `agentshield finish`. It checks which files changed and runs your commands. Only when all of that passes does it ask to commit and push. Add `--no-push` to keep the work on your computer.
 
 **For the verdict**, run `agentshield report --require-accepted --approved <code>`.
@@ -205,6 +207,17 @@ MEDIUM RISK (30/100)
 agentshield revert-unrelated
 ```
 
+**`guard`** stops Claude Code and Codex when they edit a file that the task does not allow. The agent is told why, and that it should ask you. `guard on` adds two entries to your settings of each agent it finds, in `~/.claude/settings.json` and `~/.codex/hooks.json`. They work in every project, and do nothing where no task is active.
+
+```bash
+agentshield guard on
+```
+
+- **Codex** does not use the entries until you allow them: start Codex, enter `/hooks` and trust the two AgentShield hooks. Without that step nothing is stopped.
+- When the agent wants to end its turn, it is told once which changed files and added packages the task does not allow. Your commands are not run at that point.
+- Changes made from the terminal, for example by a script, are not stopped. The agent hears about them when it ends its turn. An agent can also ignore the message or switch the guard off, so the verdict still comes from `report`.
+- `agentshield guard` shows whether it is on, and `agentshield guard off` removes the entries. `--agent claude` or `--agent codex` names only one of them.
+
 ### Several branches, and undoing work
 
 **`combine`** answers: do these finished branches still work when they are merged together? It tries this in a temporary copy.
@@ -256,7 +269,7 @@ You need these only to change a task or to work without `start` and `finish`.
 
 **What it cannot do**
 
-- It does not block the agent while it works. It shows afterwards what happened.
+- It is not a lock. [`guard`](#a-quick-look-while-the-agent-works) stops direct edits by Claude Code and Codex, but not changes made from the terminal or by other agents. The report shows afterwards what happened.
 - It is only as good as your tests. The report lists [changed lines that no test ran](#changed-lines-that-no-test-ran) and [changes that no test notices](#changes-that-no-test-notices), and does not accept them without your permission, but it cannot know what a test should have asked. `ACCEPTED` does not prove that the code is free of errors.
 - It does not judge what a claim says. "Verified" means that the linked command passed. "All tests pass" can be measured that way. "The payment system is secure" cannot, whatever the exit code is.
 - A report on your computer and one on GitHub [do not cover the same](#local-report-and-github-report).
@@ -388,7 +401,7 @@ What the code does not cover:
 - An agent under your user account can change AgentShield itself, or the output you read. For a result that does not depend on that machine, run the same command in CI or on another computer, with an AgentShield copy the agent did not touch. Add `--skip-ignored-files` there if the project had protected ignored files.
 - Of the files that `.gitignore` already covered when the task started, only the protected ones are checked. See [Protected files that git ignores](#protected-files-that-git-ignores).
 - Acceptance commands run code the agent may have written. Keep the tests that matter outside `--files`.
-- AgentShield detects these changes. It does not prevent them.
+- AgentShield detects these changes. It does not prevent them, also not with `guard`.
 
 ## Decision report
 

@@ -27,6 +27,7 @@ import { normalizeRoot } from "../utils/paths";
 import { VERSION } from "../utils/version";
 import { contractOptions, collect, readContract } from "./contractOptions";
 import { finishTask } from "./finish";
+import { answerHook, readAgent, showGuard, switchGuard } from "./guard";
 import { printApprovalLine, printCreatedTask, startTask } from "./start";
 import {
   formatProblem,
@@ -346,6 +347,23 @@ program
   .action((options) => run(async () => {
     process.exitCode = await finishTask(normalizeRoot(program.opts().cwd), options);
   }));
+
+const guard = program.command("guard")
+  .description("Stop Claude Code and Codex when they edit a file outside the task; shows whether it is on")
+  .action(() => run(showGuard));
+
+for (const state of ["on", "off"] as const) {
+  guard
+    .command(state)
+    .option("--agent <agent>", "Only this agent: claude or codex; every agent found on this computer when left out", readAgent)
+    .description(state === "on" ? "Add AgentShield to the settings of the agents on this computer" : "Remove AgentShield from those settings")
+    .action((options) => run(() => switchGuard(state, options.agent)));
+}
+
+guard
+  .command("hook", { hidden: true })
+  .description("Called by the agent, not by you: reads one event and answers it")
+  .action(() => run(answerHook));
 
 const task = program.command("task").description("Manage AgentShield task locks");
 

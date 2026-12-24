@@ -24,12 +24,17 @@ function isLoadedByPytest(file: string): boolean {
     && !/(^|\/)(site-packages|node_modules|\.?venv)\//.test(file);
 }
 
+/** True for a file that is checked even when git ignores it. */
+export function isGuarded(file: string, config: AgentShieldConfig): boolean {
+  return isEnvironmentFile(file) || isLoadedByPytest(file) || matchesAnyPath(file, config.protectedPaths);
+}
+
 /** Protected, environment and pytest files that git ignores. Git keeps no version of them to compare with. */
 async function listGuardedFiles(root: string, config: AgentShieldConfig): Promise<string[]> {
   const skipped = (file: string) => matchesAnyPath(file, config.ignorePaths);
   const files = await listIgnored(root, skipped);
   return files
-    .filter((file) => !skipped(file) && (isEnvironmentFile(file) || isLoadedByPytest(file) || matchesAnyPath(file, config.protectedPaths)))
+    .filter((file) => !skipped(file) && isGuarded(file, config))
     .sort();
 }
 

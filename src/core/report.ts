@@ -140,7 +140,7 @@ function isUnbounded(pattern: string): boolean {
  * A protected file needs its own permission: the task must name the file, or
  * repeat the protected pattern. A broad glob that happens to cover it is not enough.
  */
-function isExplicitlyAllowed(file: string, allowedFiles: string[], protectedPaths: string[]): boolean {
+export function isExplicitlyAllowed(file: string, allowedFiles: string[], protectedPaths: string[]): boolean {
   const matchedProtected = protectedPaths.filter((pattern) => matchesPath(file, pattern));
   return allowedFiles.some((pattern) => pattern === file || matchedProtected.includes(pattern));
 }
