@@ -15,6 +15,8 @@ import { AgentShieldConfig, AgentTask } from "./types";
 export interface AgentEvent {
   hook_event_name?: string;
   cwd?: string;
+  /** Sent only by Codex. */
+  turn_id?: string;
   tool_input?: { file_path?: unknown; notebook_path?: unknown; command?: unknown };
   /** True when the agent is already going on because a hook asked it to. */
   stop_hook_active?: boolean;

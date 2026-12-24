@@ -213,10 +213,12 @@ agentshield revert-unrelated
 agentshield guard on
 ```
 
-- **Codex** does not use the entries until you allow them: start Codex, enter `/hooks` and trust the two AgentShield hooks. Without that step nothing is stopped.
+- **Codex** stops nothing until you trust the two AgentShield hooks. In the desktop app, open Settings > Hooks; entering `/hooks` in the chat does nothing there. In the terminal, start `codex` and enter `/hooks`. If the app shows no hooks, do it in the terminal and then start the app again. After an update that changes the entries, Codex asks again.
+- **Test it once:** let the agent edit any file with its own editing tool, then run `agentshield guard`.
 - When the agent wants to end its turn, it is told once which changed files and added packages the task does not allow. Your commands are not run at that point.
+- It works only for agents that run on your computer. A cloud session, for example one that Claude Code runs on the web, is not stopped, even when its files are copied to your folder afterwards.
 - Changes made from the terminal, for example by a script, are not stopped. The agent hears about them when it ends its turn. An agent can also ignore the message or switch the guard off, so the verdict still comes from `report`.
-- `agentshield guard` shows whether it is on, and `agentshield guard off` removes the entries. `--agent claude` or `--agent codex` names only one of them.
+- `agentshield guard` shows when each agent last asked about an edit. Until then it says that nothing shows that it works. `agentshield guard off` removes the entries. `--agent claude` or `--agent codex` names only one of them.
 
 ### Several branches, and undoing work
 
