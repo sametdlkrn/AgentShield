@@ -254,6 +254,7 @@ You need these only to change a task or to work without `start` and `finish`.
 | Command | What it does | Example |
 | --- | --- | --- |
 | `init` | Creates the settings file, a task file and a project summary. You need it only to change the defaults | `agentshield init` |
+| `github` | Writes the workflows that check every pull request, and shows the settings to make on GitHub. Run it again after an update | See [GitHub checks](#github-checks) |
 | `doctor` | Shows whether git, the settings and the files are in place | `agentshield doctor` |
 | `scan`, `update-context` | Both write a fresh project summary for agents to `AGENT_CONTEXT.md` | `agentshield scan` |
 | `analyze --ai` | An older, simpler risk check in Python. Despite its name, it uses fixed rules and no AI model | `agentshield analyze --ai` |
@@ -440,7 +441,7 @@ A Python package can also be used without being listed anywhere, because it happ
 | --- | --- | --- |
 | Protected files that git ignores, such as `.env` | Compared with the start of the task | Not checked, because of `--skip-ignored-files`. The report says so under the verdict. |
 | Installed packages, such as `node_modules` | [Compared](#installed-packages) with the start of the task | Installed again from the lockfile, not compared |
-| AgentShield itself | An agent under your account could change it | Comes from the default branch |
+| AgentShield itself | An agent under your account could change it | The version is set on the default branch |
 
 ### Existing behavior
 
@@ -607,7 +608,15 @@ Files that the undo and later work both changed in different places are listed u
 
 ## GitHub checks
 
-Three workflows run `check`, `report` and `premerge` on every pull request, with the AgentShield version on the default branch. The approval codes come from a repository variable. Setup, daily use and limits: [docs/github-checks.md](docs/github-checks.md).
+GitHub can check every pull request, so that the result does not depend on your computer. In the top folder of your repository, run:
+
+```bash
+agentshield github
+```
+
+This writes the workflows and prints up to three steps with their addresses: merge the files, allow the scope check in a public repository, and import the rules that make the checks mandatory. From then on, `start` shows a line for each task that you add to a repository variable.
+
+Every pull request then gets three checks: `check` and `report` must pass, and `premerge` warns when it breaks together with another open branch. Daily use, pull requests from forks and limits: [docs/github-checks.md](docs/github-checks.md).
 
 ## VS Code
 

@@ -1,6 +1,6 @@
 # Checking every pull request on GitHub
 
-Three workflows check each pull request with the AgentShield version on the default branch, not the one in the pull request:
+Three checks run on each pull request. A pull request cannot choose the AgentShield version that the scope check uses:
 
 | Check | What it does | Can the pull request change it? |
 | --- | --- | --- |
@@ -10,10 +10,35 @@ Three workflows check each pull request with the AgentShield version on the defa
 
 ## One-time setup
 
-1. Merge the workflows into the default branch. The scope check starts with the next pull request.
-2. Allow the scope check to start. GitHub blocks its trigger, `pull_request_target`, in public repositories unless a policy allows it. Open **Settings > Actions > Policies** and create a policy: enforcement **Active**, target workflow `.github/workflows/agentshield-scope.yml`, restrict events to `pull_request_target`.
-3. Make the checks mandatory. After both have run once, open **Settings > Rules > Rulesets** and create a branch ruleset for the default branch: **Active**, require a pull request, require the status checks `AgentShield scope` and `AgentShield report`, block force pushes. Without this step a failed check is only a warning.
-4. In the same ruleset, under the required status checks, turn on **Require branches to be up to date before merging**. Otherwise a pull request whose checks passed on an older default branch can still be merged, although nothing tested it together with what was merged since.
+You need AgentShield 0.7.0 or newer. In the top folder of your repository, run:
+
+```bash
+agentshield github
+```
+
+It writes two workflows and a file with rules, finds out how your project is installed, and prints the steps below with the addresses for your repository. It changes nothing on GitHub: a command that could would also work for an agent on your computer.
+
+1. Commit the three files and get them into the default branch. The scope check starts with the next pull request.
+2. Only for a public repository: allow the scope check to start. GitHub blocks its trigger, `pull_request_target`, there unless a policy allows it. Open **Settings > Actions > Policies** and create a policy: enforcement **Active**, target workflow `.github/workflows/agentshield-scope.yml`, restrict events to `pull_request_target`.
+3. Make the checks mandatory. Open **Settings > Rules > Rulesets**, choose **New ruleset > Import a ruleset**, pick `.github/agentshield-ruleset.json`, and create it. Without this step a failed check is only a warning. For a private repository, GitHub offers rulesets only in a paid plan.
+
+After step 3, the default branch accepts only pull requests that pass `AgentShield scope` and `AgentShield report` on top of its newest state. It cannot be deleted or force-pushed. No review is required, so you can still work alone. You can delete the rules file after the import.
+
+### What GitHub installs
+
+The report runs your commands on an empty computer. `agentshield github` looks in the top folder for a lockfile of npm, pnpm or Yarn, a `package.json`, `requirements.txt` and `requirements-dev.txt`, and shows what it chose. If your commands need something else, such as a subfolder, another Node.js version or a database, change the step **Install the project** in `.github/workflows/agentshield-report.yml`. It is there twice, for the report and for premerge. Never add such a step to the scope workflow.
+
+### Updating AgentShield there
+
+The workflows install one exact version of AgentShield from npm, and no package it needs that was published after you ran the command. After you updated AgentShield on your computer, run `agentshield github` again. It changes only that version and keeps your own edits. Bring the change in like any other task, one that allows `.github/workflows/agentshield-*.yml`.
+
+### If you copied the workflows from this repository before
+
+Delete your copies of the three workflows and `.github/scripts/approval-codes.sh`, then run `agentshield github`. It does not overwrite files it did not write. The names of the checks stay the same, so an existing policy and ruleset still fit.
+
+This repository itself keeps workflows that build AgentShield from its default branch, because it cannot wait for its own release.
+
+### Why premerge is not mandatory
 
 Do not make `AgentShield premerge` mandatory. When two pull requests break each other, it fails on both, and a mandatory check would block both. Leave it as a visible warning: decide which one goes first and merge it. The other one must then be brought up to date, and there the mandatory report check runs the merged task's commands again.
 
@@ -86,7 +111,3 @@ It cannot pass the scope check, which refuses to fetch code from a fork. With th
 - **A broad scope.** With `--files "**"` or `.github/**`, the workflows are inside the scope. The scope check still uses the version on the default branch, but a merged change applies to the next pull request.
 - **Ignored files.** `.env` and similar files are not in the repository, so they are checked only on the computer where the task was created. A green report on GitHub says nothing about them, and its summary names this under the verdict. Run the report on that computer too when these files matter. The README [compares the two](../README.md#local-report-and-github-report).
 - **Existing tests.** Removed, skipped and original tests are judged by the report check only. The scope check never runs code from the pull request.
-
-## In another repository
-
-Copy the three workflows and `.github/scripts/approval-codes.sh`. In each step that gets AgentShield, set `repository: sametdlkrn/AgentShield` and a full commit SHA as `ref`, and get the script from your own default branch.

@@ -955,4 +955,35 @@ Tasks define what each AI coding agent is allowed to touch.
   - README.md
   - CHANGELOG.md
 
+### TASK-20261224121429
+- Agent: agent
+- Status: completed
+- Scope: Set up the GitHub checks with one command
+- Summary: 
+- Base Commit: a365706eeacbc31d032e1e53d321eaee7e2df770
+- Contract Digest: sha256:77a46efada41c5edbd696f30754e23bbfa42702f34bfc87fff1489d5a481411a
+- Ignored Files Digest: none
+- Packages Digest: sha256:563c953bab054f0f1d928bb936e2e0eac8ffc6adf48870d546fd6350316f8721
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 2: Existing tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-24T12:15:15.615Z on sha256:a1fcd5aa8ba220fd67fd41904189088d74b758fc8d2fe6f3f7771ef0646f84b5: npm run build
+  - 2: exit 0 at 2026-12-24T12:25:43.796Z on sha256:a1fcd5aa8ba220fd67fd41904189088d74b758fc8d2fe6f3f7771ef0646f84b5: npm test -- --bail 1
+- Allowed Files:
+  - src/core/githubWorkflows.ts
+  - src/cli/github.ts
+  - src/cli/githubChecks.ts
+  - src/cli/github.test.ts
+  - src/cli/index.ts
+  - README.md
+  - CHANGELOG.md
+  - docs/github-checks.md
+
 <!-- AGENTSHIELD_TASKS_END -->

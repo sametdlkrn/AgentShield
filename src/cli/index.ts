@@ -27,6 +27,8 @@ import { normalizeRoot } from "../utils/paths";
 import { VERSION } from "../utils/version";
 import { contractOptions, collect, readContract } from "./contractOptions";
 import { finishTask } from "./finish";
+import { setUpGithub } from "./github";
+import { GITHUB_CHECKS, runGithubCheck } from "./githubChecks";
 import { answerHook, readAgent, showGuard, switchGuard } from "./guard";
 import { printApprovalLine, printCreatedTask, startTask } from "./start";
 import {
@@ -364,6 +366,19 @@ guard
   .command("hook", { hidden: true })
   .description("Called by the agent, not by you: reads one event and answers it")
   .action(() => run(answerHook));
+
+const github = program.command("github")
+  .description("Write the workflows that check every pull request on GitHub, and show the settings to make there; run it again after an update of AgentShield")
+  .action(() => run(() => setUpGithub(normalizeRoot(program.opts().cwd))));
+
+for (const name of GITHUB_CHECKS) {
+  github
+    .command(name, { hidden: true })
+    .description("Called by the workflows, not by you")
+    .action(() => run(async () => {
+      process.exitCode = await runGithubCheck(normalizeRoot(program.opts().cwd), name);
+    }));
+}
 
 const task = program.command("task").description("Manage AgentShield task locks");
 
