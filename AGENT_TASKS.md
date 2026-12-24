@@ -922,4 +922,37 @@ Tasks define what each AI coding agent is allowed to touch.
 - Allowed Files:
   - docs/vscode.png
 
+### TASK-20261224113753
+- Agent: agent
+- Status: completed
+- Scope: Stop Claude Code and Codex at a file outside the task
+- Summary: 
+- Base Commit: 9b206ce517ec844898f33aa35da31cd3db60138a
+- Contract Digest: sha256:31940fac50e0ddb9f7af06ca3d3cf1981bd8db184eb1697b56591fbe352aa24d
+- Ignored Files Digest: none
+- Packages Digest: sha256:810e7e72abaed25b1d67f07ab8c3b1c3f05a64a160fb608b17e8ea0e0fd6770c
+- Allowed Untested:
+  - src/core/ignoredFiles.ts: only moved into a function
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 2: Existing tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-24T11:56:22.560Z on sha256:36cc7983d26088424d115d9dc3cff613b8cd1de98dfbc83ea8bd5dd50f899791: npm run build
+  - 2: exit 0 at 2026-12-24T12:10:16.399Z on sha256:36cc7983d26088424d115d9dc3cff613b8cd1de98dfbc83ea8bd5dd50f899791: npm test -- --bail 1
+- Allowed Files:
+  - src/cli/guard.ts
+  - src/cli/guard.test.ts
+  - src/cli/index.ts
+  - src/core/guard.ts
+  - src/core/ignoredFiles.ts
+  - src/core/report.ts
+  - README.md
+  - CHANGELOG.md
+
 <!-- AGENTSHIELD_TASKS_END -->

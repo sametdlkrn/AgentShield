@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New command `guard on`: Claude Code and Codex are stopped when they edit a file outside the active task, and hear why. When they end their turn, they are told once which changes the task does not allow. Changes made from the terminal are not stopped, and the verdict still comes from `report`. `guard` shows whether it is on, and `guard off` removes it.
 - The README shows a short demo made from the real output of version 0.6.0.
 
 ## 0.6.0
