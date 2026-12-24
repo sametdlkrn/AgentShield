@@ -1,5 +1,5 @@
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { readFilesAtCommit, TargetPosition } from "../git/gitClient";
 import { gitLayout, GitRunner, withHonestGit } from "../git/workingTree";
 import { evidenceStatus, runAcceptanceCommands } from "./claims";

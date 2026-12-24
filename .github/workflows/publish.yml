@@ -1,0 +1,66 @@
+name: Publish
+
+# Hands a tagged version to npm without a stored key: npm trusts this file in this repository. It can only stage a
+# version. Users get it after the maintainer approves it on npmjs.com with a second factor.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Test and pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that the tag is the version on main
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main || { echo "::error::$GITHUB_REF_NAME is not on main."; exit 1; }
+          version="v$(node -p "require('./package.json').version")"
+          [ "$GITHUB_REF_NAME" = "$version" ] || { echo "::error::The tag is $GITHUB_REF_NAME, but package.json has $version."; exit 1; }
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm test
+      - run: npm run audit:runtime
+      - run: npm pack --ignore-scripts
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: package
+          path: "*.tgz"
+          if-no-files-found: error
+
+  # Only this job can sign in to npm. It runs no code of the project or of its dependencies.
+  stage:
+    name: Stage on npm
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    steps:
+      # npm stage needs npm 11.15 or newer, which Node.js 24 brings along.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: package
+
+      - run: npm stage publish ./*.tgz

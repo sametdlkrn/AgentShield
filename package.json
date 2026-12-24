@@ -1,7 +1,7 @@
 {
   "name": "agentshield-contract",
   "displayName": "AgentShield",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "A local AI developer safety tool for guarding projects from unsafe agent changes.",
   "license": "MIT",
   "author": "sametdlkrn",
@@ -42,13 +42,11 @@
   "dependencies": {
     "@babel/parser": "^7.29.21",
     "commander": "^12.1.0",
-    "fs-extra": "^11.2.0",
     "picocolors": "^1.1.1",
     "simple-git": "^4.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/fs-extra": "^11.0.4",
     "@types/node": "^22.10.2",
     "@types/vscode": "^1.85.0",
     "@vscode/vsce": "^3.2.1",

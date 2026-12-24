@@ -1,5 +1,5 @@
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { loadConfig } from "../config/config";
 import { userGit } from "../git/workingTree";
 import { toPosixPath } from "../utils/paths";
@@ -48,7 +48,7 @@ async function readProject(root: string | undefined): Promise<Project | undefine
 async function realPath(target: string): Promise<string> {
   let missing = "";
   for (let current = target; current !== path.dirname(current); current = path.dirname(current)) {
-    const found = await fs.realpath.native(current).catch(() => undefined);
+    const found = await fs.realpath(current).catch(() => undefined);
     if (found) return path.join(found, missing);
     missing = path.join(path.basename(current), missing);
   }

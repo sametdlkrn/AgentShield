@@ -1,5 +1,5 @@
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import pc from "picocolors";
 import {
   installCommand, installedVersion, isNewer, ProjectSetup, REPORT_FILE, reportWorkflow, ruleset, RULESET_FILE, SCOPE_FILE, scopeWorkflow, withVersion

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { AgentShieldConfig, AgentTask, AllowedDependency, BehaviorTest, StatedReason, TaskOverlap } from "./types";
 import { defaultConfig } from "../config/config";
 import { snapshotIgnoredFiles } from "./ignoredFiles";

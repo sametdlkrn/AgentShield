@@ -1041,4 +1041,37 @@ Tasks define what each AI coding agent is allowed to touch.
   - CHANGELOG.md
   - src/utils/version.ts
 
+### TASK-20261224203939
+- Agent: agent
+- Status: completed
+- Scope: Prepare version 0.7.1 without fs-extra, staged from GitHub
+- Summary: 
+- Base Commit: b5a4ba65a3f1bc94c916a77d6ee7a6339a3ae238
+- Contract Digest: sha256:62fab839b8f8bc6e47143e574700150516f5e31693e9d47a515dc2fb682ae687
+- Ignored Files Digest: none
+- Packages Digest: sha256:f85fb51cbfcf0eb23ba3a95d8d3c9c99e696026b374bd3d8b1d551210987ac69
+- Behavior Tests:
+  - 1 [command 3]: 
+- Protected Behaviors:
+  - Existing commands and verdicts stay the same
+- Acceptance Commands:
+  - npx vitest run src/utils src/config
+  - npm run build
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 2: The build passes
+  - [verified] 3: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-24T20:40:52.092Z on sha256:eb9bca814aa854103a807e59aeb6bf9e5d0fc13545227c769be09ca808d16701: npx vitest run src/utils src/config
+  - 2: exit 0 at 2026-12-24T20:40:58.020Z on sha256:eb9bca814aa854103a807e59aeb6bf9e5d0fc13545227c769be09ca808d16701: npm run build
+  - 3: exit 0 at 2026-12-24T20:45:57.810Z on sha256:eb9bca814aa854103a807e59aeb6bf9e5d0fc13545227c769be09ca808d16701: npm test -- --bail 1
+- Allowed Files:
+  - package.json
+  - CHANGELOG.md
+  - README.md
+  - SECURITY.md
+  - CONTRIBUTING.md
+  - src/**
+  - .github/workflows/publish.yml
+
 <!-- AGENTSHIELD_TASKS_END -->

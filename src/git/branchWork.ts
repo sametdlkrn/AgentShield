@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { forgetGitState } from "./memory";
 import { GitRunner, userGit } from "./workingTree";
 

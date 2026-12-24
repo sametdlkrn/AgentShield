@@ -1,5 +1,5 @@
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { simpleGit } from "simple-git";
 import { findApprovedTask, UNMATCHED_APPROVAL } from "./approval";
 import { evidenceStatus, runAcceptanceCommands } from "./claims";

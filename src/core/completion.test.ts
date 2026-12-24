@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTask, isContractEdited, listTasks, verifyAndCompleteTask, TASKS_FILE } from "./tasks";
 

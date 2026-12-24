@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { projectAtCommit } from "../git/lineChanges";
 import { withHonestGit } from "../git/workingTree";
 import { PythonTests, readWithPython } from "./pythonLines";

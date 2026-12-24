@@ -1,5 +1,5 @@
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { isTestFile } from "./testFiles";
 
 const RUNNER = /(^|[\s/\\"'])(pytest|py\.test|unittest|vitest|jest|mocha|ava|jasmine|playwright|cypress|tox|nox|rspec|phpunit)(?![\w-])|\s--test(?![\w-])|(^|[\s/\\"'])(go|cargo|dotnet|mvn|deno|bun|gradlew?|make)\s+test(?![\w-])/i;

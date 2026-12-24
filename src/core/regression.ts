@@ -1,5 +1,5 @@
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { withHonestGit } from "../git/workingTree";
 import { evidenceStatus, runAcceptanceCommands } from "./claims";
 import { copyCommit, ProjectCopy, replaceInCopy } from "./originalTests";
@@ -113,7 +113,7 @@ export async function checkRegression(root: string, task: AgentTask, options: Re
   const base = task.baseCommit;
   try {
     return await withHonestGit(root, async (git, _ordinary, topLevel) => {
-      const relative = path.relative(await fs.realpath.native(topLevel), await fs.realpath.native(root)).split(path.sep).join("/");
+      const relative = path.relative(await fs.realpath(topLevel), await fs.realpath(root)).split(path.sep).join("/");
       const prefix = relative ? `${relative}/` : "";
       const repositoryFiles = (await git(["ls-tree", "-r", "-z", "--name-only", base])).split("\0").filter(Boolean);
       const baseFiles = new Set(repositoryFiles.map((file) => path.posix.relative(prefix, file)));

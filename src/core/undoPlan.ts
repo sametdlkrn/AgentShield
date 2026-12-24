@@ -1,4 +1,4 @@
-import fs from "fs-extra";
+import fs from "../utils/files";
 import path from "node:path";
 import { CONFIG_FILE, defaultConfig, parseConfig } from "../config/config";
 import { resolveRef } from "../git/gitClient";

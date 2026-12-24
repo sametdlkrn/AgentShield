@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { describe, expect, it } from "vitest";
 import { loadConfig, writeDefaultConfig } from "./config";
 

@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import fs from "fs-extra";
+import fs from "../utils/files";
 import { ChangedFile, RiskLevel } from "./types";
 
 const execFileAsync = promisify(execFile);
@@ -41,7 +41,7 @@ export async function runAdvancedAnalyzer(payload: DiffPayload): Promise<Advance
   const diffPath = path.join(tempDir, "diff.json");
 
   try {
-    await fs.writeJson(diffPath, payload, { spaces: 2 });
+    await fs.writeJson(diffPath, payload);
     const { stdout } = await execFileAsync("python", [analyzerPath(), diffPath], {
       cwd: path.resolve(__dirname, "../.."),
       windowsHide: true,
