@@ -82,6 +82,9 @@ beforeEach(async () => {
   vi.stubEnv("AGENTSHIELD_COMMAND", undefined);
   folder = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-guard-"));
   root = path.join(folder, "project");
+  // Every event leaves a note there, so never use the real folders.
+  vi.stubEnv("CLAUDE_CONFIG_DIR", path.join(folder, "claude"));
+  vi.stubEnv("CODEX_HOME", path.join(folder, "codex"));
   await fs.mkdir(root);
   git("init", "-q", "-b", "main");
   await write(".gitignore", "coverage/*\n!coverage/keep.txt\n.env\n");
@@ -279,18 +282,15 @@ describe("guard on and off", () => {
   const read = async (agent: "claude" | "codex") => JSON.parse(await fs.readFile(file(agent), "utf8"));
   const command = expect.stringMatching(/^node "[^"\\]+\/cli\.js" guard hook$/);
 
-  beforeEach(() => {
-    vi.stubEnv("CLAUDE_CONFIG_DIR", path.join(folder, "claude"));
-    vi.stubEnv("CODEX_HOME", path.join(folder, "codex"));
-  });
-
   it("adds two hooks for each agent that is there, and only once", async () => {
     await fs.mkdir(path.join(folder, "claude"));
     await fs.mkdir(path.join(folder, "codex"));
     const { output, exitCode } = await cli("guard", "on");
     expect(exitCode).toBe(0);
-    expect(output).toContain(`Claude Code: on (${file("claude")})`);
-    expect(output).toContain("enter /hooks and trust the two AgentShield hooks");
+    expect(output).toContain(`Claude Code: added to ${file("claude")}`);
+    expect(output).toContain("Codex stops nothing until you trust the two AgentShield hooks.");
+    expect(output).toContain("In the desktop app: open Settings > Hooks.");
+    expect(output).toContain("then run: agentshield guard");
     expect(output).toContain("Changes made from the terminal are not stopped.");
     const hooks = [{ type: "command", command, timeout: 60 }];
     expect(await read("claude")).toEqual({ hooks: { PreToolUse: [{ matcher: "Edit|MultiEdit|Write|NotebookEdit", hooks }], Stop: [{ hooks }] } });
@@ -312,7 +312,7 @@ describe("guard on and off", () => {
     // Someone may put both in one group.
     after.hooks.Stop = [{ hooks: [own, after.hooks.Stop[1].hooks[0]] }];
     await fs.writeFile(file("claude"), JSON.stringify(after));
-    expect((await cli("guard", "off")).output).toContain("Claude Code: off");
+    expect((await cli("guard", "off")).output).toContain("Claude Code: removed from");
     expect(await read("claude")).toEqual(settings);
     await expect(fs.access(file("codex"))).rejects.toThrow();
   });
@@ -357,6 +357,21 @@ describe("guard on and off", () => {
     }
   });
 
+  it("notes which agent asked about an edit, until it is switched off", async () => {
+    await cli("guard", "on", "--agent", "claude");
+    await cli("guard", "on", "--agent", "codex");
+    const note = (agent: string) => fs.readFile(path.join(folder, agent, "agentshield-last-call.txt"), "utf8").catch(() => "none");
+    await hook({ hook_event_name: "Stop", turn_id: "1" });
+    expect([await note("claude"), await note("codex")]).toEqual(["none", "none"]);
+    await hook({ hook_event_name: "PreToolUse", turn_id: "1" });
+    expect(await note("codex")).toMatch(/^\d{4}-[\d-]+T[\d:.]+Z\nnode ".+\/cli\.js" guard hook\n$/);
+    expect(await note("claude")).toBe("none");
+    await hook({ hook_event_name: "PreToolUse" });
+    expect(await note("claude")).toContain("guard hook");
+    await cli("guard", "off", "--agent", "codex");
+    expect(await note("codex")).toBe("none");
+  });
+
   it("says when there is no agent", async () => {
     const { output, exitCode } = await cli("guard", "on");
     expect(exitCode).toBe(1);
@@ -373,7 +388,19 @@ describe("guard on and off", () => {
     };
     const present = path.join(folder, "cli.js").replace(/\\/g, "/");
     await fs.writeFile(present, "");
-    expect(await show(present)).toContain("Claude Code: on\nCodex: off");
+    const unused = await show(present);
+    expect(unused).toContain("Claude Code: set up, but it has not asked about an edit yet");
+    expect(unused).toContain("- Start Claude Code again");
+    expect(unused).toContain("\nCodex: off");
+    expect(unused).toContain("let it edit any file once with its own editing tool, then run this again.");
+    const called = (script: string) => fs.writeFile(path.join(folder, "claude/agentshield-last-call.txt"), `2026-12-24T10:00:00.000Z\nnode "${script}" guard hook\n`);
+    await called(present);
+    const used = await show(present);
+    expect(used).toMatch(/Claude Code: on, last asked about an edit at 2026-12-2\d \d\d:\d\d:00\nCodex: off/);
+    expect(used).not.toContain("- Start Claude Code again");
+    // An agent asks for permission again when the command changes.
+    await called("/older/cli.js");
+    expect(await show(present)).toContain("has not asked about an edit yet");
     expect(await show(`${present.slice(0, -"cli.js".length)}gone/cli.js`)).toContain("Claude Code: broken, repair it with: agentshield guard on");
   });
 });

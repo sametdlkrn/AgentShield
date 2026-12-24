@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- New command `guard on`: Claude Code and Codex are stopped when they edit a file outside the active task, and hear why. When they end their turn, they are told once which changes the task does not allow. Changes made from the terminal are not stopped, and the verdict still comes from `report`. `guard` shows whether it is on, and `guard off` removes it.
+- New command `guard on`: Claude Code and Codex are stopped when they edit a file outside the active task, and hear why. When they end their turn, they are told once which changes the task does not allow. Changes made from the terminal are not stopped, and the verdict still comes from `report`. `guard` shows when each agent last asked about an edit, because the settings alone do not show that an agent uses them. `guard off` removes it.
 - New command `github`: writes the workflows that check every pull request, in place of copying three workflows and a script. It also writes the rules that make the checks mandatory, for import on GitHub, and prints the remaining steps. The workflows install one exact version from npm. Run it again after an update to change that version.
 - On GitHub, a line in `AGENTSHIELD_APPROVALS` without a branch name is now named as the reason when a check finds no code. This applies to workflows made by `agentshield github`.
 - The README shows a short demo made from the real output of version 0.6.0.

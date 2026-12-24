@@ -986,4 +986,32 @@ Tasks define what each AI coding agent is allowed to touch.
   - CHANGELOG.md
   - docs/github-checks.md
 
+### TASK-20261224132111
+- Agent: agent
+- Status: completed
+- Scope: Show whether an agent really uses the guard
+- Summary: 
+- Base Commit: 0cdd3d98b717391bb2d9de7e9ec8cc9f5064d458
+- Contract Digest: sha256:46caf0c457fce20ff3694db089f9e1264358fb64f2475188ed45c0920f7109b9
+- Ignored Files Digest: none
+- Packages Digest: sha256:ef0993852dfe79898f125da63f9d45af8ca24e07c67c5fc6be2c23532473c5ac
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 2: Existing tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-24T13:22:38.234Z on sha256:90b30d745ac37c3b049ef7d7b9d91ae5d8e77a53ac1b96afebef638ac5e63a21: npm run build
+  - 2: exit 0 at 2026-12-24T13:36:57.198Z on sha256:90b30d745ac37c3b049ef7d7b9d91ae5d8e77a53ac1b96afebef638ac5e63a21: npm test -- --bail 1
+- Allowed Files:
+  - src/cli/guard.ts
+  - src/cli/guard.test.ts
+  - src/core/guard.ts
+  - README.md
+  - CHANGELOG.md
+
 <!-- AGENTSHIELD_TASKS_END -->
