@@ -1074,4 +1074,29 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/**
   - .github/workflows/publish.yml
 
+### TASK-20261224205541
+- Agent: agent
+- Status: completed
+- Scope: Bring package-lock.json up to date
+- Summary: 
+- Base Commit: be64a1cc6bb774bb3a8d643e47e4af22be86bbeb
+- Contract Digest: sha256:eb010a1b5a476310f7e9584894d307581a11c0999acbbc830483475b8de17507
+- Ignored Files Digest: none
+- Packages Digest: sha256:6546ceff4644f624441b840ff081645d790d59b95a20573dac0f868a8f757350
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Build and tests still work
+- Acceptance Commands:
+  - npm run build
+  - npm test
+- Claims:
+  - [verified] 1: The build passes
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-24T20:57:37.986Z on sha256:fec43dda893aedaf6ff26e9418734d6c13f8c8d8dffcb4b90cb0a2ecdca8232f: npm run build
+  - 2: exit 0 at 2026-12-24T21:05:13.099Z on sha256:fec43dda893aedaf6ff26e9418734d6c13f8c8d8dffcb4b90cb0a2ecdca8232f: npm test
+- Allowed Files:
+  - package-lock.json
+
 <!-- AGENTSHIELD_TASKS_END -->
