@@ -6,6 +6,10 @@ You give an AI agent a task. It says "done, all tests pass". AgentShield helps y
 [![npm](https://img.shields.io/npm/v/agentshield-contract)](https://www.npmjs.com/package/agentshield-contract)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+![Demo: an agent breaks price.js and edits the test so that it still passes. AgentShield also runs the original test, answers REJECTED and names price.js. After a fix the verdict is ACCEPTED, which means that the checks passed, not that the code is free of errors.](https://raw.githubusercontent.com/sametdlkrn/AgentShield/main/docs/demo.gif)
+
+The agent in this demo was played by us. The output is real and shortened at `[...]`. You can [try the rejected part yourself](#try-it-in-a-few-minutes).
+
 It works in three steps:
 
 1. **Before the work**, you write down what the agent may change, what must keep working, and which commands must pass.

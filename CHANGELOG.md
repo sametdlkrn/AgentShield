@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The README shows a short demo made from the real output of version 0.6.0.
+
 ## 0.6.0
 
 - AgentShield starts git about a third less often: one command asks for the same facts once, and asks again after anything ran that could change them. This matters most on Windows, where starting a program is slow.
