@@ -3,6 +3,8 @@ dist/
 build/
 coverage/
 *.vsix
+*.tgz
+*.patch
 .vscode-test/
 npm-debug.log*
 .env

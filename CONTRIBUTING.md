@@ -2,6 +2,28 @@
 
 AgentShield should stay fast, deterministic, and easy to run locally.
 
+## Who decides
+
+Everyone can report bugs, suggest changes and open pull requests. The maintainer, [@sametdlkrn](https://github.com/sametdlkrn), decides what AgentShield does and is the only one who merges.
+
+| Change | Before you write code |
+| --- | --- |
+| Typo, unclear text, a missing test | Nothing. Open a pull request. |
+| Bug fix that keeps the documented behavior | Nothing, but an issue with the steps to reproduce it helps. |
+| New, changed or removed feature: a command, an option, a verdict rule, the risk score, the report format, a default setting, a dependency | Open a feature request and wait until the maintainer agrees there. |
+
+A pull request that changes a feature without that agreement is closed, however good the code is. AgentShield is under the MIT license, so you are free to make the change in your own copy.
+
+## From a fork
+
+1. Fork the repository and make the change on a branch of your fork.
+2. Run `npm ci`, `npm run build` and `npm test`.
+3. Open a pull request against `main`. Name the issue if there is one.
+
+Leave `AGENT_TASKS.md` alone and do not run `shield start`. The maintainer records the task.
+
+**AgentShield scope** always fails on a pull request from a fork, and **AgentShield report** can fail too. That is expected and says nothing about your change. The maintainer reviews it, brings your commits into a branch of this repository and runs the checks there. Your commits keep your name.
+
 ## Development
 
 ```bash
@@ -13,7 +35,7 @@ npm run check
 
 ## Tasks
 
-`main` accepts only pull requests with an approved task. Start and finish one with the AgentShield version on `main`, so a change is not judged by itself:
+This part is for branches of this repository. `main` accepts only pull requests with an approved task. Start and finish one with the AgentShield version on `main`, so a change is not judged by itself:
 
 ```bash
 node scripts/shield start feature/my-change
