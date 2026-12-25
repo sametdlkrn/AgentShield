@@ -3,7 +3,7 @@ import path from "node:path";
 import fs from "../utils/files";
 import { InvalidArgumentError } from "commander";
 import pc from "picocolors";
-import { AgentEvent, judgeEdit, judgeStop } from "../core/guard";
+import { AgentEvent, judgeAfterCommand, judgeCommand, judgeEdit, judgeStop, isTerminal } from "../core/guard";
 import { heading } from "./output";
 import { commandName } from "./start";
 
@@ -14,8 +14,8 @@ interface Agent {
   /** Folder with the user's settings. The agent is taken as installed when it exists. */
   folder: () => string;
   file: string;
-  /** Tools of the agent that change a file. */
-  editTools: string;
+  /** The events that AgentShield answers, each with the tools it is about. */
+  events: Record<string, string | undefined>;
   /** What the user has to do before the agent uses the settings. */
   steps: string[];
 }
@@ -25,16 +25,23 @@ const AGENTS: Record<AgentName, Agent> = {
     title: "Claude Code",
     folder: () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"),
     file: "settings.json",
-    editTools: "Edit|MultiEdit|Write|NotebookEdit",
+    // A command that exits with an error is an event of its own.
+    events: {
+      PreToolUse: "Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell",
+      PostToolUse: "Bash|PowerShell",
+      PostToolUseFailure: "Bash|PowerShell",
+      Stop: undefined
+    },
     steps: ["Start Claude Code again if it is running."]
   },
   codex: {
     title: "Codex",
     folder: () => process.env.CODEX_HOME || path.join(os.homedir(), ".codex"),
     file: "hooks.json",
-    editTools: "apply_patch",
+    // The terminal is called "Bash" on every system.
+    events: { PreToolUse: "apply_patch|Bash", PostToolUse: "Bash", Stop: undefined },
     steps: [
-      "Codex stops nothing until you trust the two AgentShield hooks. The desktop app may not ask you to.",
+      "Codex stops nothing until you trust the three AgentShield hooks. The desktop app may not ask you to.",
       "In the desktop app: open Settings > Hooks. Entering /hooks in the chat does nothing there.",
       "In the terminal: start codex and enter /hooks. If the app shows no hooks, do it this way, then start the app again."
     ]
@@ -65,20 +72,25 @@ export function readAgent(value: string): AgentName {
 }
 
 const settingsFile = (agent: Agent) => path.join(agent.folder(), agent.file);
-/** Written when the agent asks about an edit. Only this shows that it really uses the settings, whatever they say. */
-const callFile = (agent: Agent) => path.join(agent.folder(), "agentshield-last-call.txt");
+/**
+ * Written when the agent asks before a change, and when it reports a finished command. Only this shows that it really
+ * uses the settings, whatever they say. Codex can allow one hook and not the other.
+ */
+const CALL_FILES = { before: "agentshield-last-call.txt", after: "agentshield-last-check.txt" };
+type CallKind = keyof typeof CALL_FILES;
+const callFile = (agent: Agent, kind: CallKind) => path.join(agent.folder(), CALL_FILES[kind]);
 
-/** When the agent last asked about an edit with the command that is set now. Its permission ends when the command changes. */
-async function lastCall(agent: Agent, command: string): Promise<string | undefined> {
-  const [time, called] = (await fs.readFile(callFile(agent), "utf8").catch(() => "")).split("\n");
+/** When the agent last called with the command that is set now. Its permission ends when the command changes. */
+async function lastCall(agent: Agent, kind: CallKind, command: string): Promise<string | undefined> {
+  const [time, called] = (await fs.readFile(callFile(agent, kind), "utf8").catch(() => "")).split("\n");
   return called === command ? time : undefined;
 }
 
-async function rememberCall(event: AgentEvent): Promise<void> {
+async function rememberCall(event: AgentEvent, kind: CallKind): Promise<void> {
   // Only Codex sends a turn_id.
   const agent = event.turn_id === undefined ? AGENTS.claude : AGENTS.codex;
   // The answer to the agent matters more than this note.
-  await fs.writeFile(callFile(agent), `${new Date().toISOString()}\n${hookCommand()}\n`).catch(() => undefined);
+  await fs.writeFile(callFile(agent, kind), `${new Date().toISOString()}\n${hookCommand()}\n`).catch(() => undefined);
 }
 
 const printSteps = (agent: Agent) => agent.steps.forEach((step) => console.log(`  - ${step}`));
@@ -119,8 +131,8 @@ function withGuard(settings: Settings, agent: Agent): Settings {
     ...others,
     hooks: {
       ...others.hooks,
-      PreToolUse: [...others.hooks?.PreToolUse ?? [], { matcher: agent.editTools, hooks }],
-      Stop: [...others.hooks?.Stop ?? [], { hooks }]
+      ...Object.fromEntries(Object.entries(agent.events).map(([event, matcher]) =>
+        [event, [...others.hooks?.[event] ?? [], { ...(matcher ? { matcher } : {}), hooks }]]))
     }
   };
 }
@@ -144,16 +156,18 @@ export async function switchGuard(state: "on" | "off", wanted?: AgentName): Prom
     // An unchanged file is not written again, so that Codex keeps your permission.
     if (JSON.stringify(before) !== JSON.stringify(after)) {
       await fs.outputFile(file, `${JSON.stringify(after, null, 2)}\n`, "utf8");
+      // What was seen before says nothing about the new entries.
+      await Promise.all([fs.remove(callFile(agent, "before")), fs.remove(callFile(agent, "after"))]);
     }
-    if (state === "off") await fs.remove(callFile(agent));
     console.log(`${agent.title}: ${state === "on" ? "added to" : "removed from"} ${file}`);
     if (state === "on") printSteps(agent);
   }
   if (state === "on") {
     console.log("");
     console.log("While a task is active, an edit outside it is stopped, and the agent is told why. Without a task nothing changes.");
-    console.log("Changes made from the terminal are not stopped. The report still decides.");
-    console.log(`To see whether it works, let the agent edit any file once, then run: ${commandName()} guard`);
+    console.log("So is a terminal command that openly writes to such a file. What a script or another program writes cannot be seen beforehand.");
+    console.log("The agent hears about that right after the command. The report still decides.");
+    console.log(`To see whether it works, let the agent run any terminal command once, then run: ${commandName()} guard`);
   }
 }
 
@@ -161,24 +175,33 @@ export async function showGuard(): Promise<void> {
   heading("AgentShield Guard");
   for (const agent of Object.values(AGENTS)) {
     const settings = await readSettings(settingsFile(agent));
-    const called = (event: string) => (settings.hooks?.[event] ?? []).flatMap((group) => group.hooks ?? []).map((hook) => hook.command).filter(isOurs);
-    const commands = [...called("PreToolUse"), ...called("Stop")];
-    const scripts = await Promise.all(commands.map((command) => fs.pathExists(command.slice("node \"".length, -`" ${CALL}`.length))));
-    if (!commands.length) {
+    const entries = Object.entries(settings.hooks ?? {}).flatMap(([event, groups]) => groups.flatMap((group) =>
+      (group.hooks ?? []).map((hook) => hook.command).filter(isOurs).map((command) => ({ event, matcher: group.matcher, command }))));
+    const isComplete = entries.length === Object.keys(agent.events).length
+      && entries.every(({ event, matcher }) => event in agent.events && matcher === agent.events[event]);
+    const scripts = await Promise.all(entries.map(({ command }) => fs.pathExists(command.slice("node \"".length, -`" ${CALL}`.length))));
+    if (!entries.length) {
       console.log(`${agent.title}: off`);
-    } else if (commands.length !== 2 || !scripts.every(Boolean)) {
-      console.log(`${agent.title}: ${pc.yellow(`broken, repair it with: ${commandName()} guard on`)}`);
+    } else if (!isComplete || !scripts.every(Boolean)) {
+      console.log(`${agent.title}: ${pc.yellow(`broken or from an older version, repair it with: ${commandName()} guard on`)}`);
     } else {
-      const time = await lastCall(agent, commands[0]);
-      console.log(`${agent.title}: ${time
-        ? `${pc.green("on")}, last asked about an edit at ${new Date(time).toLocaleString("sv-SE")}`
-        : pc.yellow("set up, but it has not asked about an edit yet, so nothing shows that it works")}`);
-      if (!time) printSteps(agent);
+      const before = await lastCall(agent, "before", entries[0].command);
+      const after = await lastCall(agent, "after", entries[0].command);
+      const shown = (time: string) => new Date(time).toLocaleString("sv-SE");
+      console.log(`${agent.title}: ${before
+        ? `${pc.green("on")}, last asked before an edit or a command at ${shown(before)}`
+        : pc.yellow("set up, but it has not asked about an edit or a command yet, so nothing shows that it works")}`);
+      if (before) {
+        console.log(after
+          ? `  - Files last compared after a command at ${shown(after)}`
+          : `  - ${pc.yellow("It has not reported a finished command yet, so nothing shows that files are compared after commands.")}`);
+      }
+      if (!before || !after) printSteps(agent);
     }
   }
   console.log("");
   console.log(`Switch it with: ${commandName()} guard on, or ${commandName()} guard off`);
-  console.log("To test an agent, let it edit any file once with its own editing tool, then run this again.");
+  console.log("To test an agent, let it run any terminal command once, for example git status, then run this again.");
 }
 
 /** Answers one event of the agent. Printing nothing lets the agent go on. */
@@ -186,15 +209,21 @@ export async function answerHook(): Promise<void> {
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
   const event = JSON.parse(Buffer.concat(chunks).toString("utf8")) as AgentEvent;
-  if (event.hook_event_name === "PreToolUse") {
-    await rememberCall(event);
-    const reason = await judgeEdit(event);
+  const name = event.hook_event_name;
+  if (name === "PreToolUse") {
+    await rememberCall(event, "before");
+    const reason = await (isTerminal(event) ? judgeCommand(event) : judgeEdit(event));
     if (reason) {
       console.log(JSON.stringify({
-        hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason }
+        hookSpecificOutput: { hookEventName: name, permissionDecision: "deny", permissionDecisionReason: reason }
       }));
     }
-  } else if (event.hook_event_name === "Stop") {
+  } else if (name === "PostToolUse" || name === "PostToolUseFailure") {
+    await rememberCall(event, "after");
+    const message = await judgeAfterCommand(event);
+    // Not a "block", because Codex then hides what the command printed.
+    if (message) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: name, additionalContext: message } }));
+  } else if (name === "Stop") {
     const reason = await judgeStop(event);
     if (reason) console.log(JSON.stringify({ decision: "block", reason }));
   }

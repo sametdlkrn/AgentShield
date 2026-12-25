@@ -54,8 +54,8 @@ async function hook(event: object): Promise<{ output: string; exitCode: number }
   }
 }
 
-async function reasonAgainst(toolInput: object, cwd = root): Promise<string> {
-  const { output, exitCode } = await hook({ hook_event_name: "PreToolUse", cwd, tool_input: toolInput });
+async function reasonAgainst(toolInput: object, cwd = root, more: object = {}): Promise<string> {
+  const { output, exitCode } = await hook({ hook_event_name: "PreToolUse", cwd, tool_input: toolInput, ...more });
   expect(exitCode).toBe(0);
   if (!output) return "";
   const answer = JSON.parse(output).hookSpecificOutput;
@@ -64,6 +64,15 @@ async function reasonAgainst(toolInput: object, cwd = root): Promise<string> {
 }
 
 const edit = (file: string, cwd?: string) => reasonAgainst({ file_path: file }, cwd);
+
+const run = (command: string, tool = "Bash", cwd = root) => reasonAgainst({ command }, cwd, { tool_name: tool });
+
+/** What the agent hears after a command. */
+async function after(event: object = {}): Promise<string> {
+  const { output, exitCode } = await hook({ hook_event_name: "PostToolUse", session_id: folder, tool_name: "Bash", ...event });
+  expect(exitCode).toBe(0);
+  return output ? JSON.parse(output).hookSpecificOutput.additionalContext : "";
+}
 
 async function stop(event: object = {}): Promise<string> {
   const { output, exitCode } = await hook({ hook_event_name: "Stop", stop_hook_active: false, ...event });
@@ -82,6 +91,8 @@ beforeEach(async () => {
   vi.stubEnv("AGENTSHIELD_COMMAND", undefined);
   folder = await fs.mkdtemp(path.join(os.tmpdir(), "agentshield-guard-"));
   root = path.join(folder, "project");
+  // What an agent was told is kept in the temporary folder.
+  for (const name of ["TMPDIR", "TEMP", "TMP"]) vi.stubEnv(name, folder);
   // Every event leaves a note there, so never use the real folders.
   vi.stubEnv("CLAUDE_CONFIG_DIR", path.join(folder, "claude"));
   vi.stubEnv("CODEX_HOME", path.join(folder, "codex"));
@@ -126,6 +137,7 @@ describe("before an edit", () => {
     try {
       const { output } = await hook({ hook_event_name: "PreToolUse", cwd: undefined, tool_input: { file_path: "other.js" } });
       expect(output).toContain("other.js is outside");
+      expect(await reasonAgainst({ command: "rm other.js" }, undefined, { tool_name: "Bash", cwd: undefined })).toContain("other.js is outside");
       expect(await stop({ cwd: undefined })).toContain("Changed outside the task: other.js");
     } finally {
       folderOfProcess.mockRestore();
@@ -219,6 +231,174 @@ describe("before an edit", () => {
   });
 });
 
+describe("before a terminal command", () => {
+  it("stops a command that openly writes outside the task", async () => {
+    await createTask("src/**");
+    const reason = await run("echo 2 > src/a.js && echo 2 > other.js");
+    expect(reason).toContain("AgentShield stopped this command before it ran.");
+    expect(reason).toContain("- other.js is outside the task \"Change a\". The task allows: src/**.");
+    expect(reason).not.toContain("src/a.js is");
+    expect(reason).toContain("Tell the user which file you need and why.");
+    expect(await run("Set-Content -Path other.js -Value 2", "PowerShell")).toContain("- other.js is outside");
+    expect(await run("echo 2 > ../other.js", "Bash", path.join(root, "src"))).toContain("- other.js is outside");
+  });
+
+  it("lets commands through that stay in the task or change nothing it can see", async () => {
+    await createTask("src/**");
+    for (const command of ["cat other.js", "echo 2 > src/b.js", "node build.js", `echo 2 > '${path.join(folder, "note.txt")}'`, "echo 2 > coverage/a.txt", "touch other.js", "cp other.js src/c.js"]) {
+      expect(await run(command), command).toBe("");
+    }
+    expect(await reasonAgainst({}, root, { tool_name: "Bash" })).toBe("");
+    expect(await hook({ hook_event_name: "PreToolUse", tool_name: "Bash" })).toEqual({ output: "", exitCode: 0 });
+  });
+
+  it("limits nothing without an active task", async () => {
+    expect(await run("echo 2 > other.js; rm other.js")).toBe("");
+  });
+
+  it("does not take text in a command for a Codex patch", async () => {
+    await createTask("src/**");
+    expect(await run("cat <<'EOF' > src/note.md\n*** Add File: other.md\nEOF")).toBe("");
+  });
+
+  it("reads a Codex command as PowerShell on Windows only", async () => {
+    await createTask("src/**");
+    const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+    const asCodex = async (platform: string) => {
+      const { judgeCommand } = await import("../core/guard");
+      Object.defineProperty(process, "platform", { ...real, value: platform });
+      try {
+        return await judgeCommand({ cwd: root, turn_id: "1", tool_name: "Bash", tool_input: { command: "Set-Content other.js 2" } });
+      } finally {
+        Object.defineProperty(process, "platform", real);
+      }
+    };
+    expect(await asCodex("win32")).toContain("- other.js is outside");
+    expect(await asCodex("linux")).toBeUndefined();
+  });
+
+  it("stops deleting what was there, but not taking back a new file", async () => {
+    await createTask("src/**");
+    await write("new.js", "1\n");
+    await write("lib/new.js", "1\n");
+    expect(await run("rm new.js && rm -rf lib missing.js coverage")).toBe("");
+    expect(await run("rm -f other.js")).toContain("- other.js is outside");
+    expect(await run("rm src/a.js")).toBe("");
+    expect(await run("rm -rf ../project")).toMatch(/- \.gitignore is outside[^]*- other\.js is outside/);
+    // The ways that the messages name for taking back a change.
+    expect(await run("git restore other.js")).toBe("");
+    expect(await run("git diff HEAD -- other.js | git apply -R")).toBe("");
+  });
+
+  it("stops deleting an ignored .env that was there, but not one that is new", async () => {
+    await write(".env", "KEY=1\n");
+    await createTask("src/**");
+    await write("src/.env", "KEY=2\n");
+    expect(await run("rm .env")).toContain("- .env is outside");
+    expect(await run("rm src/.env")).toBe("");
+    expect(await run("rm missing/.env")).toBe("");
+  });
+
+  it("deletes a link, not the file it points to", async () => {
+    await createTask("src/**");
+    await fs.symlink(root, path.join(root, "src/link"), "junction");
+    expect(await run("rm src/link")).toBe("");
+  });
+
+  it("follows copied and moved files to their new place", async () => {
+    await write("lib/b.js", "1\n");
+    git("add", "-A");
+    git("commit", "-qm", "second");
+    await createTask("src/**");
+    expect(await run("cp src/a.js lib")).toContain("- lib/a.js is outside");
+    expect(await run("cp src/a.js copy.js")).toContain("- copy.js is outside");
+    expect(await run("mv lib/b.js src")).toContain("- lib/b.js is outside");
+    // Compared after the command.
+    expect(await run("cp -r src lib; cp $NAME lib")).toBe("");
+    expect(await run("touch new.js")).toContain("- new.js is outside");
+  });
+
+  it("names only the first files of a long list", async () => {
+    for (let i = 10; i < 22; i += 1) await write(`many/${i}.js`, "1\n");
+    git("add", "-A");
+    git("commit", "-qm", "many");
+    await createTask("src/**");
+    const reason = await run("rm -rf many");
+    expect(reason).toContain("- many/19.js is outside");
+    expect(reason).not.toContain("many/20.js");
+    expect(reason).toContain("- and 2 more");
+  });
+
+  it("deletes freely before the first commit", async () => {
+    git("update-ref", "-d", "HEAD");
+    await createTask("src/**");
+    expect(await run("rm other.js")).toBe("");
+  });
+
+  it("counts a project in a subfolder from its own folder", async () => {
+    await write("app/b.js", "1\n");
+    git("add", "-A");
+    git("commit", "-qm", "app");
+    const app = path.join(root, "app");
+    await cli("-C", app, "task", "create", "--agent", "codex", "--scope", "App", "--files", "src/**");
+    expect(await run("rm b.js", "Bash", app)).toContain("- b.js is outside the task \"App\"");
+    expect(await run("rm ../other.js", "Bash", app)).toContain("- ../other.js is outside");
+  });
+});
+
+describe("after a terminal command", () => {
+  it("names each change outside the task once, and again when the file changes again", async () => {
+    await createTask("src/**");
+    await write("src/a.js", "2\n");
+    expect(await after()).toBe("");
+    await write("other.js", "2\n");
+    const message = await after();
+    expect(message).toContain("after this command. This does not fit the task:");
+    expect(message).toContain("- Changed outside the task: other.js. The task allows: src/**.");
+    expect(message).toContain("Leave changes alone that you did not make");
+    expect(await after()).toBe("");
+    await write("new.js", "1\n");
+    const second = await after();
+    expect(second).toContain("Changed outside the task: new.js.");
+    expect(second).not.toContain("other.js");
+    await write("other.js", "3\n");
+    expect(await after()).toContain("Changed outside the task: other.js.");
+    git("checkout", "--", "other.js");
+    expect(await after()).toBe("");
+    await write("other.js", "3\n");
+    expect(await after()).toContain("Changed outside the task: other.js.");
+    // A new session was told nothing yet.
+    expect(await after({ session_id: `${folder}-2` })).toContain("other.js, new.js");
+    // The end of the turn names what is left, whatever was said before.
+    expect(await stop()).toContain("other.js, new.js");
+  });
+
+  it("tells it once also to an agent that names no session", async () => {
+    await createTask("src/**");
+    await write("other.js", "2\n");
+    expect(await after({ session_id: undefined })).toContain("other.js");
+    expect(await after({ session_id: undefined })).toBe("");
+  });
+
+  it("answers a failed command under its own name, and names other problems too", async () => {
+    await createTask("src/**,package.json");
+    await write("package.json", JSON.stringify({ dependencies: { left: "1.0.0" } }));
+    await fs.rm(path.join(root, "other.js"));
+    const { output } = await hook({ hook_event_name: "PostToolUseFailure", session_id: folder, tool_name: "Bash" });
+    const answer = JSON.parse(output);
+    expect(answer.decision).toBeUndefined();
+    expect(answer.hookSpecificOutput.hookEventName).toBe("PostToolUseFailure");
+    expect(answer.hookSpecificOutput.additionalContext).toContain("- Dependencies added that the task does not allow: left.");
+    expect(answer.hookSpecificOutput.additionalContext).toContain("other.js");
+    expect(await after()).toBe("");
+  });
+
+  it("stays silent without an active task", async () => {
+    await write("other.js", "2\n");
+    expect(await after()).toBe("");
+  });
+});
+
 describe("before the agent ends its turn", () => {
   it("stays silent when the changes fit the task", async () => {
     await createTask("src/**");
@@ -282,19 +462,26 @@ describe("guard on and off", () => {
   const read = async (agent: "claude" | "codex") => JSON.parse(await fs.readFile(file(agent), "utf8"));
   const command = expect.stringMatching(/^node "[^"\\]+\/cli\.js" guard hook$/);
 
-  it("adds two hooks for each agent that is there, and only once", async () => {
+  it("adds its hooks for each agent that is there, and only once", async () => {
     await fs.mkdir(path.join(folder, "claude"));
     await fs.mkdir(path.join(folder, "codex"));
     const { output, exitCode } = await cli("guard", "on");
     expect(exitCode).toBe(0);
     expect(output).toContain(`Claude Code: added to ${file("claude")}`);
-    expect(output).toContain("Codex stops nothing until you trust the two AgentShield hooks.");
+    expect(output).toContain("Codex stops nothing until you trust the three AgentShield hooks.");
     expect(output).toContain("In the desktop app: open Settings > Hooks.");
     expect(output).toContain("then run: agentshield guard");
-    expect(output).toContain("Changes made from the terminal are not stopped.");
+    expect(output).toContain("The agent hears about that right after the command.");
     const hooks = [{ type: "command", command, timeout: 60 }];
-    expect(await read("claude")).toEqual({ hooks: { PreToolUse: [{ matcher: "Edit|MultiEdit|Write|NotebookEdit", hooks }], Stop: [{ hooks }] } });
-    expect(await read("codex")).toEqual({ hooks: { PreToolUse: [{ matcher: "apply_patch", hooks }], Stop: [{ hooks }] } });
+    expect(await read("claude")).toEqual({ hooks: {
+      PreToolUse: [{ matcher: "Edit|MultiEdit|Write|NotebookEdit|Bash|PowerShell", hooks }],
+      PostToolUse: [{ matcher: "Bash|PowerShell", hooks }],
+      PostToolUseFailure: [{ matcher: "Bash|PowerShell", hooks }],
+      Stop: [{ hooks }]
+    } });
+    expect(await read("codex")).toEqual({ hooks: {
+      PreToolUse: [{ matcher: "apply_patch|Bash", hooks }], PostToolUse: [{ matcher: "Bash", hooks }], Stop: [{ hooks }]
+    } });
     const first = await read("claude");
     await cli("guard", "on");
     expect(await read("claude")).toEqual(first);
@@ -320,7 +507,7 @@ describe("guard on and off", () => {
   it("changes only the named agent and leaves no empty entry behind", async () => {
     await fs.mkdir(path.join(folder, "claude"));
     expect((await cli("guard", "on", "--agent", "codex")).output).not.toContain("Claude Code");
-    expect(Object.keys((await read("codex")).hooks)).toEqual(["PreToolUse", "Stop"]);
+    expect(Object.keys((await read("codex")).hooks)).toEqual(["PreToolUse", "PostToolUse", "Stop"]);
     await cli("guard", "off", "--agent", "codex");
     expect(await read("codex")).toEqual({});
     await expect(fs.access(file("claude"))).rejects.toThrow();
@@ -368,6 +555,13 @@ describe("guard on and off", () => {
     expect(await note("claude")).toBe("none");
     await hook({ hook_event_name: "PreToolUse" });
     expect(await note("claude")).toContain("guard hook");
+    // The same entries keep the permission of the agent, changed ones lose it.
+    await cli("guard", "on", "--agent", "codex");
+    expect(await note("codex")).toContain("guard hook");
+    await fs.writeFile(file("codex"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "apply_patch", hooks: (await read("codex")).hooks.Stop[0].hooks }] } }));
+    await cli("guard", "on", "--agent", "codex");
+    expect(await note("codex")).toBe("none");
+    await hook({ hook_event_name: "PreToolUse", turn_id: "1" });
     await cli("guard", "off", "--agent", "codex");
     expect(await note("codex")).toBe("none");
   });
@@ -389,18 +583,28 @@ describe("guard on and off", () => {
     const present = path.join(folder, "cli.js").replace(/\\/g, "/");
     await fs.writeFile(present, "");
     const unused = await show(present);
-    expect(unused).toContain("Claude Code: set up, but it has not asked about an edit yet");
+    expect(unused).toContain("Claude Code: set up, but it has not asked about an edit or a command yet");
     expect(unused).toContain("- Start Claude Code again");
     expect(unused).toContain("\nCodex: off");
-    expect(unused).toContain("let it edit any file once with its own editing tool, then run this again.");
-    const called = (script: string) => fs.writeFile(path.join(folder, "claude/agentshield-last-call.txt"), `2026-12-24T10:00:00.000Z\nnode "${script}" guard hook\n`);
+    expect(unused).toContain("let it run any terminal command once, for example git status, then run this again.");
+    const called = (script: string, name = "call") => fs.writeFile(path.join(folder, `claude/agentshield-last-${name}.txt`), `2026-12-24T10:00:00.000Z\nnode "${script}" guard hook\n`);
     await called(present);
+    const half = await show(present);
+    expect(half).toMatch(/Claude Code: on, last asked before an edit or a command at 2026-12-2\d \d\d:\d\d:00\n/);
+    expect(half).toContain("- It has not reported a finished command yet");
+    expect(half).toContain("- Start Claude Code again");
+    await called(present, "check");
     const used = await show(present);
-    expect(used).toMatch(/Claude Code: on, last asked about an edit at 2026-12-2\d \d\d:\d\d:00\nCodex: off/);
+    expect(used).toMatch(/ - Files last compared after a command at 2026-12-2\d \d\d:\d\d:00\nCodex: off/);
     expect(used).not.toContain("- Start Claude Code again");
     // An agent asks for permission again when the command changes.
     await called("/older/cli.js");
-    expect(await show(present)).toContain("has not asked about an edit yet");
-    expect(await show(`${present.slice(0, -"cli.js".length)}gone/cli.js`)).toContain("Claude Code: broken, repair it with: agentshield guard on");
+    expect(await show(present)).toContain("has not asked about an edit or a command yet");
+    expect(await show(`${present.slice(0, -"cli.js".length)}gone/cli.js`)).toContain("Claude Code: broken or from an older version, repair it with: agentshield guard on");
+    // Version 0.7 did not look at the terminal.
+    const older = JSON.parse(settings.replace(/node \\".+?\\"/g, `node \\"${present}\\"`));
+    older.hooks.PreToolUse[0].matcher = "Edit|MultiEdit|Write|NotebookEdit";
+    await fs.writeFile(file("claude"), JSON.stringify(older));
+    expect((await cli("guard")).output).toContain("Claude Code: broken or from an older version");
   });
 });

@@ -1099,4 +1099,38 @@ Tasks define what each AI coding agent is allowed to touch.
 - Allowed Files:
   - package-lock.json
 
+### TASK-20261225155900
+- Agent: agent
+- Status: completed
+- Scope: Stop terminal writes outside the task
+- Summary: 
+- Base Commit: 2fffddeaf6bdf5d18b90040c49e2604be31e6aa0
+- Contract Digest: sha256:4169de64507079ba116151108b66ed9022832b9790416049132c526a6175471e
+- Ignored Files Digest: none
+- Packages Digest: sha256:391bba1a0396c8579a92be8b1d309cb7b2fef901df5a32f25e48b5450c8de080
+- Behavior Tests:
+  - 1 [command 3]: 
+- Protected Behaviors:
+  - Build and tests still work
+- Acceptance Commands:
+  - npx vitest run src/core/shellChanges.test.ts src/cli/guard.test.ts
+  - npm run build
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The terminal guard tests pass
+  - [verified] 2: The build passes
+  - [verified] 3: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-25T16:15:48.584Z on sha256:daf18eed0030349d40fd522189c413e8d2be4dff2ce4f46ed0aa353ba4275892: npx vitest run src/core/shellChanges.test.ts src/cli/guard.test.ts
+  - 2: exit 0 at 2026-12-25T16:15:52.653Z on sha256:daf18eed0030349d40fd522189c413e8d2be4dff2ce4f46ed0aa353ba4275892: npm run build
+  - 3: exit 0 at 2026-12-25T16:19:34.776Z on sha256:daf18eed0030349d40fd522189c413e8d2be4dff2ce4f46ed0aa353ba4275892: npm test -- --bail 1
+- Allowed Files:
+  - src/core/guard.ts
+  - src/core/shellChanges.ts
+  - src/core/shellChanges.test.ts
+  - src/cli/guard.ts
+  - src/cli/guard.test.ts
+  - README.md
+  - CHANGELOG.md
+
 <!-- AGENTSHIELD_TASKS_END -->

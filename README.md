@@ -108,7 +108,7 @@ You run both commands yourself, in any git repository with at least one commit.
 
 **Before the agent starts**, run `agentshield start`. It asks you for each part of the task, creates a branch, and shows an approval code. Keep the code where the agent cannot change it, for example in a note on your phone.
 
-**While the agent works**, AgentShield can stop Claude Code and Codex at a file outside the task. Switch this on once for your computer with `agentshield guard on`; see [guard](#a-quick-look-while-the-agent-works).
+**While the agent works**, AgentShield can stop Claude Code and Codex at a file outside the task, also when they openly write to it from the terminal. Switch this on once for your computer with `agentshield guard on`; see [guard](#a-quick-look-while-the-agent-works).
 
 **When the agent says it is done**, run `agentshield finish`. It checks which files changed and runs your commands. Only when all of that passes does it ask to commit and push. Add `--no-push` to keep the work on your computer.
 
@@ -207,18 +207,23 @@ MEDIUM RISK (30/100)
 agentshield revert-unrelated
 ```
 
-**`guard`** stops Claude Code and Codex when they edit a file that the task does not allow. The agent is told why, and that it should ask you. `guard on` adds two entries to your settings of each agent it finds, in `~/.claude/settings.json` and `~/.codex/hooks.json`. They work in every project, and do nothing where no task is active.
+**`guard`** stops Claude Code and Codex when they edit a file that the task does not allow. The agent is told why, and that it should ask you. `guard on` adds a few entries to your settings of each agent it finds, in `~/.claude/settings.json` and `~/.codex/hooks.json`. They work in every project, and do nothing where no task is active.
 
 ```bash
 agentshield guard on
 ```
 
-- **Codex** stops nothing until you trust the two AgentShield hooks. In the desktop app, open Settings > Hooks; entering `/hooks` in the chat does nothing there. In the terminal, start `codex` and enter `/hooks`. If the app shows no hooks, do it in the terminal and then start the app again. After an update that changes the entries, Codex asks again.
-- **Test it once:** let the agent edit any file with its own editing tool, then run `agentshield guard`.
+- **Codex** stops nothing until you trust the three AgentShield hooks. In the desktop app, open Settings > Hooks; entering `/hooks` in the chat does nothing there. In the terminal, start `codex` and enter `/hooks`. If the app shows no hooks, do it in the terminal and then start the app again. After an update that changes the entries, Codex asks again.
+- **Test it once:** let the agent run any terminal command, for example `git status`, then run `agentshield guard`.
+- **From the terminal**, two things happen:
+  - A command that openly names a file outside the task as its target is stopped before it runs. AgentShield knows `>`, `>>`, `tee`, `sed -i`, `perl -i`, `cp`, `mv`, `rm` and `touch`, and in PowerShell `>`, `Set-Content`, `Add-Content`, `Out-File`, `Copy-Item`, `Move-Item`, `Remove-Item`, `New-Item` and their short names.
+  - What a script, `npm run` or another program writes cannot be seen in the command, and neither can a name such as `$FILE` or `*.js`. So after every command, AgentShield compares the files with the task and tells the agent at once what does not fit. The change has already happened then. Each change is told once.
+- While a task is active, this comparison makes every terminal command take a little longer, more so in a large project and on Windows. A command that goes on in the background is compared after the next one, or at the end of the turn.
+- To widen the task you still need a new task. There is no quick permission for a single file, so that more room is always your decision.
 - When the agent wants to end its turn, it is told once which changed files and added packages the task does not allow. Your commands are not run at that point.
 - It works only for agents that run on your computer. A cloud session, for example one that Claude Code runs on the web, is not stopped, even when its files are copied to your folder afterwards.
-- Changes made from the terminal, for example by a script, are not stopped. The agent hears about them when it ends its turn. An agent can also ignore the message or switch the guard off, so the verdict still comes from `report`.
-- `agentshield guard` shows when each agent last asked about an edit. Until then it says that nothing shows that it works. `agentshield guard off` removes the entries. `--agent claude` or `--agent codex` names only one of them.
+- An agent can ignore the message or switch the guard off, so the verdict still comes from `report`.
+- `agentshield guard` shows when each agent last asked about an edit or a command, and when files were last compared after one. Until then it says that nothing shows that it works. `agentshield guard off` removes the entries. `--agent claude` or `--agent codex` names only one of them.
 
 ### Several branches, and undoing work
 
@@ -284,7 +289,7 @@ Neither AgentShield nor the packages it installs contain code that opens a netwo
 
 **What it cannot do**
 
-- It is not a lock. [`guard`](#a-quick-look-while-the-agent-works) stops direct edits by Claude Code and Codex, but not changes made from the terminal or by other agents. The report shows afterwards what happened.
+- It is not a lock. [`guard`](#a-quick-look-while-the-agent-works) stops direct edits and open writes from the terminal by Claude Code and Codex. It does not stop what a script or another program writes, and it does not cover other agents. The report shows afterwards what happened.
 - It is only as good as your tests. The report lists [changed lines that no test ran](#changed-lines-that-no-test-ran) and [changes that no test notices](#changes-that-no-test-notices), and does not accept them without your permission, but it cannot know what a test should have asked. `ACCEPTED` does not prove that the code is free of errors.
 - It does not judge what a claim says. "Verified" means that the linked command passed. "All tests pass" can be measured that way. "The payment system is secure" cannot, whatever the exit code is.
 - A report on your computer and one on GitHub [do not cover the same](#local-report-and-github-report).
@@ -416,7 +421,7 @@ What the code does not cover:
 - An agent under your user account can change AgentShield itself, or the output you read. For a result that does not depend on that machine, run the same command in CI or on another computer, with an AgentShield copy the agent did not touch. Add `--skip-ignored-files` there if the project had protected ignored files.
 - Of the files that `.gitignore` already covered when the task started, only the protected ones are checked. See [Protected files that git ignores](#protected-files-that-git-ignores).
 - Acceptance commands run code the agent may have written. Keep the tests that matter outside `--files`.
-- AgentShield detects these changes. It does not prevent them, also not with `guard`.
+- AgentShield detects these changes. It does not prevent them. `guard` stops some of them, but not all.
 
 ## Decision report
 

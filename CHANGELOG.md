@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `guard` now looks at the terminal too. A command of Claude Code or Codex that openly writes to, moves or deletes a file outside the task is stopped before it runs. After every command, the files are compared with the task, and the agent hears at once what does not fit, instead of at the end of its turn. What a script or another program writes is still not prevented, only reported. Taking back a change stays possible.
+- Run `agentshield guard on` once after the update. Until then, `agentshield guard` shows the older entries as out of date. Codex asks you to trust the hooks again.
+- `agentshield guard` also shows when files were last compared after a command.
+
 ## 0.7.1
 
 - AgentShield no longer needs `fs-extra`. It uses the file functions of Node.js, so installing it brings in four packages fewer. Commands and verdicts are the same.
