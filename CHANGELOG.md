@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `report` no longer gives `insufficient_evidence` for a correct task because one command runs only tests added during the task. Before, it said that the command hides failures. Such a command does not show that existing behavior was kept, so another command must run the tests from before the task.
+
 ## 0.8.0
 
 - `finish` and `task complete` no longer close a task when no file changed since it started. Before, the commands passed on the untouched code, and the claims were recorded as verified. Now nothing is run, recorded or committed, and the exit code is `1`. `report` already gave `insufficient_evidence` here and now says what to look for.

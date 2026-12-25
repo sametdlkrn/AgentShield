@@ -32,6 +32,8 @@ export interface CommandRegression extends RegressionResult {
   ignoresFailures?: boolean;
   /** The command is no test command, and it passes even when every test file fails. */
   runsNoTests?: boolean;
+  /** Every test file that the command runs was added during the task. */
+  runsOnlyNewTests?: boolean;
 }
 
 export interface BehaviorRegression extends RegressionResult {
@@ -320,14 +322,23 @@ class Inspection {
         }
       }
     }
-    const { hiding, withoutTests } = await this.commandsThatIgnoreFailures(commands.filter((item) => results.get(item)?.status === "passed"));
+    // The copies leave out new test files that the task does not name, so a command for such a file seems to have failed before.
+    const { hiding, withoutTests, onlyNewTests } = await this.commandsThatIgnoreFailures(
+      commands.filter((item) => results.get(item)?.status === "passed"),
+      commands.filter((item) => results.get(item)?.failedBefore && evidenceStatus(recorded(item)) === "verified")
+    );
+    // These only have to pass when another command runs the tests, or when the task itself replaces all of them.
+    const noOriginalRuns = withoutTests.length + onlyNewTests.length === commands.length && existing.some((file) => !this.isPermitted(file));
     for (const command of withoutTests) {
       const detail = `"${command}" passes, but it runs none of the tests from the start of the task: it also passes when every test file is made to fail on purpose.`;
       results.set(command, {
-        // This one only has to pass when another command runs the tests, or when the task itself replaces all of them.
-        ...(withoutTests.length === commands.length && existing.some((file) => !this.isPermitted(file)) ? missing(detail) : passed(detail)),
+        ...(noOriginalRuns ? missing(detail) : passed(detail)),
         runsNoTests: true
       });
+    }
+    for (const command of onlyNewTests) {
+      const detail = `"${command}" passes, but it runs only tests that were added during this task, so it does not show that existing behavior was kept.`;
+      results.set(command, { ...(noOriginalRuns ? missing(detail) : passed(detail)), runsOnlyNewTests: true });
     }
     for (const command of hiding) {
       results.set(command, {
@@ -339,39 +350,53 @@ class Inspection {
   }
 
   /**
-   * Makes every original test file fail at once in a copy. A test command that still passes there hides failures.
-   * Any other command that still passes runs no tests.
+   * Makes every original test file fail at once in a copy. A test command that still passes there hides failures,
+   * unless it runs only test files that were added during the task. Any other command that still passes runs no tests.
    * This is quick: most test runners stop at the error before any test runs.
+   * `leftOut` are commands without a result, which are only checked for running nothing but new test files.
    */
-  private async commandsThatIgnoreFailures(commands: string[]): Promise<{ hiding: string[]; withoutTests: string[] }> {
+  private async commandsThatIgnoreFailures(commands: string[], leftOut: string[]): Promise<{ hiding: string[]; withoutTests: string[]; onlyNewTests: string[] }> {
+    const none = { hiding: [], withoutTests: [], onlyNewTests: [] };
     const tests = [...this.snapshot.baseFiles].filter((file) => (isTestFile(file) || this.isLinked(file)) && !file.startsWith("../"));
-    if (!commands.length || !tests.length) {
-      return { hiding: [], withoutTests: [] };
+    const added = new Map(this.snapshot.versions
+      .filter(({ path: file, before, after }) => before === null && after !== null && isTestFile(file) && !file.startsWith("../"))
+      .map(({ path: file, after }) => [file, after!]));
+    const candidates = added.size ? [...commands, ...leftOut] : commands;
+    if (!candidates.length || !tests.length) {
+      return none;
     }
+    const verified = (results: Map<string, CommandEvidence>, command: string) => evidenceStatus(results.get(command)) === "verified";
+    const present = await this.onPresentCopy();
+    const withNew = (changeOriginal: typeof failingContent, changeNew: typeof failingContent) => this.runChanged(present, [...tests, ...added.keys()],
+      (file, original) => (added.has(file) ? changeNew : changeOriginal)(file, original), undefined, added);
+    const asItIs = (_file: string, content: string) => content;
+    const failing = await withNew(failingContent, asItIs);
+    const suspects = candidates.filter((command) => verified(failing, command));
+    if (!suspects.length) {
+      return none;
+    }
+    // A test script may end the process itself before it reaches the added error, which is no trick.
+    const broken = await withNew(brokenContent, asItIs);
+    const ignoring = suspects.filter((command) => verified(broken, command));
+    // The error comes after the imports of a new test, so that code which hides failures is still found.
+    const allFailing = added.size && ignoring.length ? await withNew(brokenContent, failingContent) : broken;
+    const onlyNewTests = ignoring.filter((command) => evidenceStatus(allFailing.get(command)) === "refuted");
+
+    const certain = ignoring.filter((command) => commands.includes(command) && !onlyNewTests.includes(command));
     const testCommands: string[] = [];
     for (const command of commands) {
       if (await runsTestFiles(this.root, command)) testCommands.push(command);
     }
-    const verified = (results: Map<string, CommandEvidence>, command: string) => evidenceStatus(results.get(command)) === "verified";
-    const present = await this.onPresentCopy();
-    const failing = await this.runChanged(present, tests, failingContent);
-    const suspects = commands.filter((command) => verified(failing, command));
-    if (!suspects.length) {
-      return { hiding: [], withoutTests: [] };
-    }
-    // A test script may end the process itself before it reaches the added error, which is no trick.
-    const broken = await this.runChanged(present, tests, brokenContent);
-    const certain = suspects.filter((command) => verified(broken, command));
     const withoutTests = certain.filter((command) => !testCommands.includes(command));
-    const suspectTests = suspects.filter((command) => testCommands.includes(command));
+    const suspectTests = suspects.filter((command) => testCommands.includes(command) && !onlyNewTests.includes(command));
     if (suspectTests.every((command) => certain.includes(command))) {
-      return { hiding: suspectTests, withoutTests };
+      return { hiding: suspectTests, withoutTests, onlyNewTests };
     }
     const original = await this.onOriginalCode();
     const before = await this.runChanged(original.copy, tests, failingContent);
     const hiding = suspectTests.filter((command) => certain.includes(command)
       || (verified(original.results, command) && evidenceStatus(before.get(command)) === "refuted"));
-    return { hiding, withoutTests };
+    return { hiding, withoutTests, onlyNewTests };
   }
 
   /**
@@ -388,26 +413,28 @@ class Inspection {
     return this.brokenProject.then((results) => evidenceStatus(results.get(command)) === "verified");
   }
 
-  /** Runs the commands while the files in the copy have other content, then puts them back. */
+  /** Runs the commands while the files in the copy have other content, then puts them back. Files in `added` may be absent from the copy. */
   private async runChanged(
     copy: ProjectCopy,
     files: string[],
     change: (file: string, original: string) => string,
-    title = "Checking that the commands notice failing tests"
+    title = "Checking that the commands notice failing tests",
+    added = new Map<string, string>()
   ) {
-    const originals = new Map<string, Buffer>();
+    const originals = new Map<string, Buffer | null>();
     for (const file of files) {
       const content = await fs.readFile(path.join(copy.root, file)).catch(() => undefined);
-      if (content) {
-        originals.set(file, content);
-        await replaceInCopy(copy, file, (target) => fs.writeFile(target, change(file, content.toString("utf8"))));
+      const text = content?.toString("utf8") ?? added.get(file);
+      if (text !== undefined) {
+        originals.set(file, content ?? null);
+        await replaceInCopy(copy, file, (target) => fs.writeFile(target, change(file, text)));
       }
     }
     try {
       return await this.runIn(copy, title, "ignore");
     } finally {
       for (const [file, content] of originals) {
-        await replaceInCopy(copy, file, (target) => fs.writeFile(target, content));
+        await replaceInCopy(copy, file, content && ((target) => fs.writeFile(target, content)));
       }
     }
   }
@@ -426,6 +453,12 @@ class Inspection {
       return missing(`"${command}" is not one of the task's acceptance commands.`);
     }
     const linked = `You linked "${command}" to this behavior.`;
+    if (result.runsOnlyNewTests) {
+      return {
+        ...missing(`${linked} It runs only tests that were added during this task, so nothing shows that the behavior is still as it was before.`),
+        decision: `"${command}" runs only tests that were added during this task, so it cannot show that existing behavior was kept. Create the task again with --replaces <approval code> and link a command that runs a test from before the task.`
+      };
+    }
     // Without a test run the command may still show the behavior, for example a build. That it passed is all that is known.
     const untested = result.runsNoTests || (result.status === "passed" && !(await runsTestFiles(this.root, command)));
     if (!untested) {
@@ -533,8 +566,8 @@ class Inspection {
 const NAME_TEST_FILE = "create the task again with --replaces <approval code> and name each changed test file itself in --files";
 
 /** What the user has to decide about a command whose result says nothing about the change. */
-export function commandDecision({ command, status, failedBefore, ignoresFailures, runsNoTests }: CommandRegression): string | undefined {
-  if (runsNoTests && status !== "passed") {
+export function commandDecision({ command, status, failedBefore, ignoresFailures, runsNoTests, runsOnlyNewTests }: CommandRegression): string | undefined {
+  if ((runsNoTests || runsOnlyNewTests) && status !== "passed") {
     return "No acceptance command runs the tests this project already has, so nothing shows that they still pass. "
       + "Create the task again with --replaces <approval code> and add the test command to --accept, for example npm test.";
   }
@@ -564,11 +597,13 @@ export function regressionChecks(regression: RegressionReport, look = ""): Repor
     title: "No test from before the task was removed or skipped",
     decision: `Tests were removed or skipped: ${weakening.detail.replace(/ To allow this.*$/, "")} Ask for them back. If you agree with the change, ${NAME_TEST_FILE}.`,
     ...weakening
-  }, ...originalTests.map((result) => ({ ...result, open: commandDecision(result) })).map(({ command, status, detail, open, runsNoTests }, index): ReportCheck => ({
+  }, ...originalTests.map((result) => ({ ...result, open: commandDecision(result) })).map(({ command, status, detail, open, runsNoTests, runsOnlyNewTests }, index): ReportCheck => ({
     id: `tests.original.${index + 1}`,
     section: "tests",
     title: runsNoTests && status === "passed"
       ? `The command passes, without running a test: ${command}`
+      : runsOnlyNewTests && status === "passed"
+      ? `The command passes, with tests added during the task: ${command}`
       : `The tests from before the task still pass: ${command}`,
     status,
     detail,
