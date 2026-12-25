@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - `finish` and `task complete` no longer close a task when no file changed since it started. Before, the commands passed on the untouched code, and the claims were recorded as verified. Now nothing is run, recorded or committed, and the exit code is `1`. `report` already gave `insufficient_evidence` here and now says what to look for.
 - When a command for Vitest, Jest, Playwright or Mocha names a test file that does not exist, the runner may leave it out and pass. `finish` and `task complete` now keep the task open and name the file, and `report` gives `insufficient_evidence`.
