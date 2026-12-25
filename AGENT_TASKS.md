@@ -1200,4 +1200,35 @@ Tasks define what each AI coding agent is allowed to touch.
   - CHANGELOG.md
   - src/utils/version.ts
 
+### TASK-20261225202314
+- Agent: agent
+- Status: completed
+- Scope: Accept a command that runs only new tests
+- Summary: 
+- Base Commit: 7d39bd367e207ffd1d59b5bd145c30e73912f77b
+- Contract Digest: sha256:9b2dbb66e008b367f816c1d419502544ea11a3777d50732160690a24f07cb9f6
+- Ignored Files Digest: none
+- Packages Digest: sha256:72ac54f8b41271b6325d14ceda8432240cfa4c01928de7fcc741357b8681f74c
+- Behavior Tests:
+  - 1 [command 3]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npx vitest run src/cli/regression.test.ts --bail 1
+  - npm run build
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The new tests pass
+  - [verified] 2: The build passes
+  - [verified] 3: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-25T20:28:24.577Z on sha256:abe44abf492cd72b58ded7052a37225e425851a1cd718423c843d3c838cd354e: npx vitest run src/cli/regression.test.ts --bail 1
+  - 2: exit 0 at 2026-12-25T20:28:34.710Z on sha256:abe44abf492cd72b58ded7052a37225e425851a1cd718423c843d3c838cd354e: npm run build
+  - 3: exit 0 at 2026-12-25T20:36:53.819Z on sha256:abe44abf492cd72b58ded7052a37225e425851a1cd718423c843d3c838cd354e: npm test -- --bail 1
+- Allowed Files:
+  - src/core/regression.ts
+  - src/cli/regression.test.ts
+  - README.md
+  - CHANGELOG.md
+
 <!-- AGENTSHIELD_TASKS_END -->

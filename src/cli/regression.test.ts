@@ -147,3 +147,108 @@ describe("report on existing behavior", () => {
     expect(about).toEqual([expect.stringMatching(/^"node src\/old\.test\.js" failed before this task started too\./)]);
   });
 });
+
+describe("report on a command for a new test", () => {
+  const resetTest = `const { reset } = require("./reset");
+const it = (title, run) => { run(); };
+it("resets", () => { require("assert").strictEqual(reset(), true); });
+`;
+  const onlyNew = "node src/reset.test.js";
+  const title = `The command passes, with tests added during the task: ${onlyNew}`;
+
+  async function createResetTask(files: string, ...extra: string[]): Promise<{ id: string; code: string }> {
+    const { output } = await cli("task", "create", "--agent", "test", "--scope", "Password reset", "--files", files, "--preserve", "Login works", ...extra);
+    return { id: /TASK-\d+/.exec(output)![0], code: /Approval code: (\S+)/.exec(output)![1] };
+  }
+
+  async function addReset(test = resetTest): Promise<void> {
+    await write("src/reset.js", "exports.reset = () => true;\n");
+    await write("src/reset.test.js", test);
+  }
+
+  const both = ["--accept", "node src/login.test.js", "--accept", onlyNew, "--behavior-command", "1: 1"];
+
+  it("accepts it next to a command for the existing tests", async () => {
+    const task = await createResetTask("src/reset.js,src/reset.test.js", ...both);
+    await addReset();
+    const { report, exitCode } = await finish(task);
+    expect(report.answers.decisions.join("\n")).not.toContain(onlyNew);
+    expect(report.answers.conditions.met).toContain(title);
+    expect(exitCode).toBe(0);
+  });
+
+  it("accepts it when only a pattern allows the new test and another test changed", async () => {
+    await write("src/other.test.js", "require('./login');\n");
+    git("add", "-A");
+    git("commit", "-qm", "other test");
+    const task = await createResetTask("src/**", ...both);
+    await addReset();
+    await write("src/other.test.js", "require('./login');\nrequire('./reset');\n");
+    const { report, exitCode } = await finish(task);
+    expect(report.answers.conditions.met).toContain(title);
+    expect(exitCode).toBe(0);
+  });
+
+  it.each(["src/reset.js,src/reset.test.js", "src/**"])("does not accept it as the only command, with --files %s", async (files) => {
+    const task = await createResetTask(files, "--accept", onlyNew, "--behavior-command", "1: 1");
+    await addReset();
+    const { report, exitCode } = await finish(task);
+    expect(exitCode).toBe(1);
+    expect(report.answers.conditions.missing).toContain("Login works");
+    const decisions = report.answers.decisions.join("\n");
+    expect(decisions).toContain("No acceptance command runs the tests this project already has");
+    expect(decisions).not.toContain("Do not rely on");
+  });
+
+  it("does not accept it with only a build next to it", async () => {
+    await write("build.js", "require('./src/login');\n");
+    git("add", "-A");
+    git("commit", "-qm", "build");
+    const task = await createResetTask("src/**", "--accept", "node build.js", "--accept", onlyNew, "--behavior-command", "1: 1");
+    await addReset();
+    const { report, exitCode } = await finish(task);
+    expect(exitCode).toBe(1);
+    expect(report.answers.conditions.missing).toEqual(expect.arrayContaining([
+      "The tests from before the task still pass: node build.js", `The tests from before the task still pass: ${onlyNew}`
+    ]));
+  });
+
+  it("accepts it when the user also allowed another test to be removed", async () => {
+    await write("src/old.test.js", "require('./login');\n");
+    git("add", "-A");
+    git("commit", "-qm", "old test");
+    const task = await createResetTask("src/reset.js,src/reset.test.js,src/old.test.js", ...both);
+    await addReset();
+    await fs.rm(path.join(root, "src/old.test.js"));
+    const { report, exitCode } = await finish(task);
+    expect(report.answers.conditions.met).toContain(title);
+    expect(exitCode).toBe(0);
+  });
+
+  it("does not accept it as proof of an existing behavior", async () => {
+    const task = await createResetTask("src/reset.js,src/reset.test.js", ...both.slice(0, -1), "1: 2");
+    await addReset();
+    const { report, exitCode } = await finish(task);
+    expect(exitCode).toBe(1);
+    expect(report.answers.conditions.missing).toEqual(["Login works"]);
+    expect(report.answers.decisions.join("\n")).toContain("link a command that runs a test from before the task");
+  });
+
+  it("still finds a new test whose failures are hidden by the new code", async () => {
+    const task = await createResetTask("src/reset.js,src/reset.test.js", ...both);
+    await addReset();
+    await write("src/reset.js", "process.exit(0);\n");
+    const { report, exitCode } = await finish(task);
+    expect(exitCode).toBe(1);
+    expect(report.answers.decisions.join("\n")).toContain(`Do not rely on "${onlyNew}"`);
+  });
+
+  it("still finds a command for a new test that never fails", async () => {
+    const lenient = `${onlyNew} || exit 0`;
+    const task = await createResetTask("src/reset.js,src/reset.test.js", "--accept", "node src/login.test.js", "--accept", lenient, "--behavior-command", "1: 1");
+    await addReset();
+    const { report, exitCode } = await finish(task);
+    expect(exitCode).toBe(1);
+    expect(report.answers.decisions.join("\n")).toContain(`Do not rely on "${lenient}"`);
+  });
+});
