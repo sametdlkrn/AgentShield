@@ -1133,4 +1133,44 @@ Tasks define what each AI coding agent is allowed to touch.
   - README.md
   - CHANGELOG.md
 
+### TASK-20261225183251
+- Agent: agent
+- Status: completed
+- Scope: Do not finish a task without a change
+- Summary: 
+- Base Commit: 15d890a7fb10f0df79a192a4361821fee6f5ff2c
+- Contract Digest: sha256:c4eeb732d98228010d91b1b2013f1354b775ded7ebc7f336342f1760d0924aa5
+- Ignored Files Digest: none
+- Packages Digest: sha256:f9bb012590c573fa5bb400bbadf6eaf7f1aa192deb3d62e116f8cb069d676c61
+- Behavior Tests:
+  - 1 [command 3]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npx vitest run src/cli/emptyTask.test.ts src/core/namedTests.test.ts src/core/testCommands.test.ts
+  - npm run build
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The new tests pass
+  - [verified] 2: The build passes
+  - [verified] 3: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-25T18:57:44.139Z on sha256:1bcc2b1804bf45cc51e693d1fa99d2dfe2d698e4377fbcd40fa44cfad270ff18: npx vitest run src/cli/emptyTask.test.ts src/core/namedTests.test.ts src/core/testCommands.test.ts
+  - 2: exit 0 at 2026-12-25T18:57:48.581Z on sha256:1bcc2b1804bf45cc51e693d1fa99d2dfe2d698e4377fbcd40fa44cfad270ff18: npm run build
+  - 3: exit 0 at 2026-12-25T19:02:34.161Z on sha256:1bcc2b1804bf45cc51e693d1fa99d2dfe2d698e4377fbcd40fa44cfad270ff18: npm test -- --bail 1
+- Allowed Files:
+  - src/cli/finish.ts
+  - src/cli/index.ts
+  - src/cli/output.ts
+  - src/cli/emptyTask.test.ts
+  - src/core/namedTests.ts
+  - src/core/namedTests.test.ts
+  - src/core/taskChange.ts
+  - src/core/tasks.ts
+  - src/core/testCommands.ts
+  - src/core/report.ts
+  - src/core/reportCollector.ts
+  - README.md
+  - CHANGELOG.md
+
 <!-- AGENTSHIELD_TASKS_END -->

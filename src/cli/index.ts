@@ -10,6 +10,7 @@ import { loadConfig, writeDefaultConfig } from "../config/config";
 import { approvalCode, findApprovedTask, UNMATCHED_APPROVAL } from "../core/approval";
 import { runAdvancedAnalyzer } from "../core/advancedAnalyzer";
 import { combinationExitCode, combineBranches, renderCombination } from "../core/combination";
+import { findLeftOutTests } from "../core/namedTests";
 import { completionExitCode, requireReason } from "../core/claims";
 import { scanProject, writeContext } from "../core/projectScanner";
 import { checkBeforeMerge, premergeExitCode, renderPremerge } from "../core/premerge";
@@ -443,8 +444,12 @@ task
       process.exitCode = 1;
       return;
     }
-    printTaskOutcome(result);
+    const missingTests = await findLeftOutTests(root, result);
+    printTaskOutcome(result, missingTests);
     process.exitCode = completionExitCode(result.evidence ?? []);
+    if (missingTests.length) {
+      process.exitCode = 1;
+    }
   }));
 
 program

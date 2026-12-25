@@ -262,7 +262,8 @@ function changeChecks(input: ReportInput): ReportCheck[] {
     status: change.files.length ? "passed" : "missing",
     detail: change.files.length
       ? `${change.files.length} file(s) changed since the start of the task (commit ${change.baseCommit.slice(0, 12)}).${uncommitted ? ` ${uncommitted} of them have changes that are not committed yet.` : ""}${ignoredNote}`
-      : `No file changed since the start of the task (commit ${change.baseCommit.slice(0, 12)}), so there is nothing to accept.${ignoredNote}`
+      : `No file changed since the start of the task (commit ${change.baseCommit.slice(0, 12)}), so there is nothing to accept.${ignoredNote}`,
+    decision: "Nothing changed since the start of the task, so there is no work to accept. Look whether the work was saved in this folder and on this branch."
   }, ...(unrecorded ? [{
     id: "change.ignored",
     section: "change" as const,

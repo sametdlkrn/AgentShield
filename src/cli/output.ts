@@ -1,6 +1,7 @@
 import pc from "picocolors";
 import { AdvancedAnalysisResult } from "../core/advancedAnalyzer";
 import { CheckResult, RiskLevel, AgentTask, TaskOverlap } from "../core/types";
+import type { MissingTest } from "../core/namedTests";
 import { isCheckPassing, isRiskAllowed, isVerified } from "../core/risk";
 import { VERSION } from "../utils/version";
 
@@ -322,7 +323,7 @@ export function printTasks(tasks: AgentTask[], overlaps: TaskOverlap[]): void {
   }
 }
 
-export function printTaskOutcome(task: AgentTask): void {
+export function printTaskOutcome(task: AgentTask, missingTests: MissingTest[]): void {
   const color = { verified: pc.green, refuted: pc.red, unproven: pc.yellow };
   const evidence = task.evidence ?? [];
   const claims = task.claims ?? [];
@@ -354,9 +355,17 @@ export function printTaskOutcome(task: AgentTask): void {
     }
   }
 
+  if (missingTests.length) {
+    console.log("");
+    console.log(pc.red("These test files do not exist, although a command names them:"));
+    missingTests.forEach(({ command, file }) => console.log(`- ${file} [${command}]`));
+    console.log("A test runner may leave such a name out and pass, so the result does not show what they should test. Add the files. If a name is wrong, create the task again with --replaces and the right command.");
+  }
+
   console.log("");
   console.log(task.status === "completed"
     ? `Completed ${task.id}.`
+    : missingTests.length ? pc.red(`${task.id} stays active.`)
     : pc.red(`${task.id} stays active: not every acceptance command passed.`));
 }
 
