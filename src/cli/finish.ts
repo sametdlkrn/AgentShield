@@ -2,11 +2,13 @@ import pc from "picocolors";
 import { loadConfig } from "../config/config";
 import { approvalCode, EXAMPLE_CODE } from "../core/approval";
 import { completionExitCode, evaluateClaims, evidenceStatus, requireReason } from "../core/claims";
-import { contentReader } from "../core/content";
+import { contentReader, isUnchecked } from "../core/content";
 import { lacksPackages } from "../core/packages";
 import { TASKS_FILE } from "../core/ownFiles";
+import { findLeftOutTests } from "../core/namedTests";
 import { matchesAnyPath } from "../core/pathMatcher";
 import { checkChanges, isCheckPassing, isVerified } from "../core/risk";
+import { NOTHING_CHANGED } from "../core/taskChange";
 import { listTasks, parseTasks, verifyAndCompleteTask } from "../core/tasks";
 import { AgentShieldConfig, AgentTask, CheckResult } from "../core/types";
 import { commitFiles, countCommits, currentBranch, fetchTarget, githubUrl, runGitInTerminal, Target } from "../git/branchWork";
@@ -46,6 +48,14 @@ export async function finishTask(root: string, options: FinishOptions): Promise<
   const passes = async () => {
     const result = await checkChanges(root, config, [code], { target: target.ref });
     printBlockers(result);
+    // Otherwise the commands would only show that the code from before the task works.
+    if (isVerified(result) && isCheckPassing(result) && result.changedFiles.every((file) => isUnchecked(file, config))) {
+      console.log("");
+      console.log(pc.red("Not finished. Nothing was committed."));
+      console.log(NOTHING_CHANGED);
+      console.log(`Look whether the work was saved in this folder and on this branch (${branch}), then run the same command again.`);
+      return 1;
+    }
     return isVerified(result) ? (isCheckPassing(result) ? 0 : 2) : 1;
   };
   const before = await passes();
@@ -66,7 +76,11 @@ export async function finishTask(root: string, options: FinishOptions): Promise<
     }
     task = outcome;
     console.log("");
-    printTaskOutcome(task);
+    const missingTests = await findLeftOutTests(root, task);
+    printTaskOutcome(task, missingTests);
+    if (missingTests.length) {
+      return 1;
+    }
     if (task.status !== "completed") {
       return completionExitCode(task.evidence ?? []);
     }

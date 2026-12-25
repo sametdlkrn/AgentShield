@@ -12,6 +12,7 @@ import { landedWorkChecks } from "./landedWork";
 import { withIgnoredFiles } from "./ignoredFiles";
 import { comparePackages } from "./installedPackages";
 import { lacksPackages } from "./packages";
+import { findMissingTests, MissingTest } from "./namedTests";
 import { matchesAnyPath } from "./pathMatcher";
 import { compareImports } from "./pythonImports";
 import { isContractEdited, listTasks } from "./tasks";
@@ -32,6 +33,8 @@ export interface DeliveredCode {
   ignoredChangedAt?: number;
   /** The commands ran without the project's packages, so a failure does not show that the code is wrong. */
   packagesMissing?: boolean;
+  /** Test files that a command names although they do not exist. */
+  missingTests?: MissingTest[];
 }
 
 function latestRun(task: AgentTask, command: string): CommandEvidence | undefined {
@@ -81,6 +84,13 @@ export function commandEvidence(task: AgentTask, command: string, delivered?: De
     return missing(
       `"${command}" failed (exit code ${latest.exitCode}) at ${readableTime(latest.ranAt)}, but this project's packages are not installed. The failure may come from that alone.`,
       "Install this project's packages, for example with npm ci, then run this report again. Until then, a failed command does not show that the agent's work is wrong."
+    );
+  }
+  const absent = (delivered?.missingTests ?? []).filter((item) => item.command === command).map((item) => item.file);
+  if (status === "verified" && absent.length) {
+    return missing(
+      `"${command}" passed at ${readableTime(latest.ranAt)}, but these test files that it names do not exist: ${absent.join(", ")}. A test runner may leave such a name out and pass.`,
+      `"${command}" names test files that do not exist: ${absent.join(", ")}. Ask the agent for these tests. If the name is wrong, create the task again with --replaces <approval code> and the right command.`
     );
   }
   return {
@@ -347,6 +357,7 @@ export async function createReport(
     contentDigest: change?.contentDigest,
     // Looked up after the run, because a command may install the packages itself.
     packagesMissing: run && await lacksPackages(root),
+    missingTests: await findMissingTests(root, task.acceptanceCommands),
     ignoredChangedAt: change && await lastChangeTime(root, change.files.filter((file) => file.ignoredByGit))
   };
   const allowedDependencyFiles = change

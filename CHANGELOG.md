@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `finish` and `task complete` no longer close a task when no file changed since it started. Before, the commands passed on the untouched code, and the claims were recorded as verified. Now nothing is run, recorded or committed, and the exit code is `1`. `report` already gave `insufficient_evidence` here and now says what to look for.
+- When a command for Vitest, Jest, Playwright or Mocha names a test file that does not exist, the runner may leave it out and pass. `finish` and `task complete` now keep the task open and name the file, and `report` gives `insufficient_evidence`.
 - `guard` now looks at the terminal too. A command of Claude Code or Codex that openly writes to, moves or deletes a file outside the task is stopped before it runs. After every command, the files are compared with the task, and the agent hears at once what does not fit, instead of at the end of its turn. What a script or another program writes is still not prevented, only reported. Taking back a change stays possible.
 - Run `agentshield guard on` once after the update. Until then, `agentshield guard` shows the older entries as out of date. Codex asks you to trust the hooks again.
 - `agentshield guard` also shows when files were last compared after a command.

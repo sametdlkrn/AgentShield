@@ -10,7 +10,9 @@ import {
 } from "./claims";
 import { contentReader } from "./content";
 import { TASKS_FILE } from "./ownFiles";
+import { findLeftOutTests } from "./namedTests";
 import { matchesAnyPath, patternsMayOverlap } from "./pathMatcher";
+import { hasNoChange, NOTHING_CHANGED } from "./taskChange";
 import { getHeadCommit } from "../git/gitClient";
 
 export { TASKS_FILE };
@@ -277,7 +279,8 @@ export async function completeTask(
 
 /**
  * Runs the task's own acceptance commands, checks the claims against the results, and records both.
- * The task stays active unless every acceptance command passed.
+ * The task stays active unless every acceptance command passed and every test file that a command names exists.
+ * Throws when the task has no change, because the commands would then only show that the code from before it works.
  */
 export async function verifyAndCompleteTask(
   root: string,
@@ -285,6 +288,7 @@ export async function verifyAndCompleteTask(
   claims: string[],
   options: { config?: AgentShieldConfig; reasons?: StatedReason[] } = {}
 ): Promise<AgentTask | undefined> {
+  const config = options.config ?? defaultConfig;
   const task = (await listTasks(root)).find((item) => item.id === taskId);
   if (!task) {
     return undefined;
@@ -295,15 +299,20 @@ export async function verifyAndCompleteTask(
       "Restore the record, or delete it and create a new task."
     );
   }
+  if (await hasNoChange(root, config, task)) {
+    throw new Error(`${NOTHING_CHANGED} The commands were not run, and ${taskId} was not closed.`);
+  }
   const evidence = await runAcceptanceCommands(
     root,
     task.acceptanceCommands,
     "inherit",
-    contentReader(root, options.config ?? defaultConfig, task)
+    contentReader(root, config, task)
   );
+  const missingTests = await findLeftOutTests(root, { ...task, evidence });
   const outcome = {
-    status: isAccepted(evidence) ? "completed" as const : "active" as const,
-    claims: evaluateClaims(claims, evidence),
+    status: isAccepted(evidence) && !missingTests.length ? "completed" as const : "active" as const,
+    claims: evaluateClaims(claims, evidence).map((claim) =>
+      (missingTests.some((item) => item.command === claim.command) ? { ...claim, status: "unproven" as const } : claim)),
     evidence,
     reasons: options.reasons?.length ? options.reasons : undefined
   };

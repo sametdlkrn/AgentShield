@@ -173,7 +173,7 @@ This means: the agent may change only `src/login`, logging out must still work, 
 agentshield finish --claim "1: All tests pass"
 ```
 
-The claim is what the agent says. The `1` names your first command as the one that shows it. If the agent changed a file you did not allow, `finish` stops with `Not finished. Nothing was committed.` and names the file.
+The claim is what the agent says. The `1` names your first command as the one that shows it. If the agent changed a file you did not allow, `finish` stops with `Not finished. Nothing was committed.` and names the file. It also stops when nothing changed since the task started, and when a Vitest, Jest, Playwright or Mocha command names a test file that does not exist, because a passing command would then show nothing about the work.
 
 **`report`** gives the verdict. It runs your commands again and also uses the tests from before the task.
 
