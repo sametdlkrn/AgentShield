@@ -1391,4 +1391,44 @@ Tasks define what each AI coding agent is allowed to touch.
   - README.md
   - CHANGELOG.md
 
+### TASK-20261226191310
+- Agent: agent
+- Status: completed
+- Scope: Add one command that guides
+- Summary: 
+- Base Commit: 4a8219c52ca6f9a6aadcd85c0b6317ba6588a17f
+- Contract Digest: sha256:c57eedba035edf7165aa5f273972a2688fdeecdda615621508db2b9e38b04f47
+- Ignored Files Digest: none
+- Packages Digest: sha256:023256d2376ba9482d894acb2b7e60609ff2afb329b8a12ffaf486d912d263b6
+- Behavior Tests:
+  - 1 [command 3]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npx vitest run src/cli/guide.test.ts src/cli/guideStart.test.ts src/cli/finish.test.ts src/cli/index.test.ts src/docs.test.ts --bail 1
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: The guide tests pass
+  - [verified] 3: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-26T19:16:36.743Z on sha256:4c4184e948614ec4ddc815926c5a4cd8fbaf8cdd3add8658a2b9a4b7007506ac: npm run build
+  - 2: exit 0 at 2026-12-26T19:22:00.579Z on sha256:4c4184e948614ec4ddc815926c5a4cd8fbaf8cdd3add8658a2b9a4b7007506ac: npx vitest run src/cli/guide.test.ts src/cli/guideStart.test.ts src/cli/finish.test.ts src/cli/index.test.ts src/docs.test.ts --bail 1
+  - 3: exit 0 at 2026-12-26T19:39:36.897Z on sha256:4c4184e948614ec4ddc815926c5a4cd8fbaf8cdd3add8658a2b9a4b7007506ac: npm test -- --bail 1
+- Allowed Files:
+  - src/cli/guide.ts
+  - src/cli/guideStart.ts
+  - src/cli/guide.test.ts
+  - src/cli/guideStart.test.ts
+  - src/testing/guide.mts
+  - src/cli/ask.ts
+  - src/cli/start.ts
+  - src/cli/index.ts
+  - src/git/branchWork.ts
+  - src/docs.test.ts
+  - docs/task-contracts.md
+  - README.md
+  - CHANGELOG.md
+
 <!-- AGENTSHIELD_TASKS_END -->
