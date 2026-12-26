@@ -4,6 +4,7 @@ import { LineChange, lineChanges, projectAtCommit } from "../git/lineChanges";
 import { withHonestGit } from "../git/workingTree";
 import { evidenceStatus, runWithin, withFreshPython } from "./claims";
 import { copyCommit, replaceInCopy } from "./originalTests";
+import { RelatedTests } from "./relatedTests";
 import { CODE_FILE, isTestRelated } from "./testFiles";
 import { AgentTask } from "./types";
 import type { UntestedPlace } from "./untestedLines";
@@ -192,16 +193,20 @@ export async function findUnnoticedChanges(root: string, task: AgentTask, option
           process.stderr.write(`AgentShield: Putting back the old code, one change at a time, to see whether a test notices. This stops after ${options.minutes} minute(s).\n`);
           // Shows that the commands pass here at all, and how long they take.
           const started = Date.now();
+          const times = new Map<string, number>();
           for (const command of commands) {
+            const begin = Date.now();
             const left = end - Date.now();
             if (left <= 0 || await runWithin(copy.root, command, env, left) !== 0) {
               return untriedAll(Date.now() >= end
                 ? `One run of your commands takes longer than ${options.minutes} minute(s). Allow more with --try-minutes.`
                 : `"${command}" did not pass in the temporary copy.`);
             }
+            times.set(command, Date.now() - begin);
           }
           const oneRun = Date.now() - started;
           const patience = Math.max(10_000, 5 * oneRun);
+          const related = await RelatedTests.create(root, options.changedPaths!, times);
           let tried = 0;
           let writes = 0;
           // Python and other tools tell versions apart by size and by the second, so each version gets a second of its own.
@@ -214,17 +219,35 @@ export async function findUnnoticedChanges(root: string, task: AgentTask, option
             const time = Date.now() / 1000 + 2 * (writes += 1);
             await fs.utimes(target, time, time);
           });
+          const run = (command: string, limit = patience) => runWithin(copy.root, command, env, Math.max(1, Math.min(limit, end - Date.now())));
+          /** Whether a command fails with the old code. The answer counts only while there is time left. */
+          const isNoticed = async (file: string, content: string | null, original: Buffer): Promise<boolean> => {
+            await put(file, content);
+            for (const [index, command] of commands.entries()) {
+              if (Date.now() >= end) return false;
+              const first = await related.runFor(command, file);
+              const result = first ? await run(first.command, first.limit) : 0;
+              // Too slow to be of use, or stuck. The whole command finds out which.
+              if (first && result === null) related.shorten(command, file, first);
+              if (first && result) {
+                if (first.passes) return true;
+                // On their own these tests may fail for another reason, so they have to pass on the present code.
+                await put(file, original);
+                // They may use what an earlier command built, and that still comes from the old code.
+                for (const earlier of commands.slice(0, index)) await run(earlier);
+                first.passes = await run(first.command) === 0;
+                if (first.passes) return true;
+                related.leaveOut(command, file);
+                return isNoticed(file, content, original);
+              }
+              // Code that no longer ends by itself was noticed too.
+              if (Date.now() < end && await run(command) !== 0) return true;
+            }
+            return false;
+          };
           for (const { content, ...change } of trials) {
             const original = await fs.readFile(path.join(copy.root, change.file));
-            await put(change.file, content);
-            let noticed = false;
-            for (const command of commands) {
-              // Code that no longer ends by itself was noticed too.
-              const limit = Math.min(patience, end - Date.now());
-              if (limit <= 0) break;
-              noticed = await runWithin(copy.root, command, env, limit) !== 0;
-              if (noticed) break;
-            }
+            const noticed = await isNoticed(change.file, content, original);
             await put(change.file, original);
             if (Date.now() >= end) break;
             tried += 1;
@@ -232,7 +255,7 @@ export async function findUnnoticedChanges(root: string, task: AgentTask, option
           }
           const sorted = changes.sort((a, b) => a.file.localeCompare(b.file) || a.startLine - b.startLine);
           // A run that finds nothing takes the longest, so this is enough on the same computer.
-          return { changes: sorted, tried, ...untriedFrom(tried, undefined, tried < trials.length ? Math.ceil((trials.length + 1) * oneRun * 1.2 / 60_000) + 1 : undefined) };
+          return { changes: sorted, tried, ...untriedFrom(tried, undefined, tried < trials.length ? Math.ceil((trials.length + 1) * oneRun * (related.inUse ? 1.6 : 1.2) / 60_000) + 1 : undefined) };
         });
       } finally {
         await copy.remove();
