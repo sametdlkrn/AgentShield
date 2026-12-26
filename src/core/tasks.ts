@@ -12,6 +12,7 @@ import { contentReader } from "./content";
 import { TASKS_FILE } from "./ownFiles";
 import { findLeftOutTests } from "./namedTests";
 import { matchesAnyPath, patternsMayOverlap } from "./pathMatcher";
+import { currentPlace, parsePlace } from "./resultDifference";
 import { hasNoChange, NOTHING_CHANGED } from "./taskChange";
 import { getHeadCommit } from "../git/gitClient";
 
@@ -108,7 +109,7 @@ ${task.reasons ? `- Reasons:\n${listToMarkdown(renderReasons(task.reasons))}\n` 
 - Summary: ${task.summary}
 - Base Commit: ${task.baseCommit ?? NONE}
 - Contract Digest: ${task.contractDigest ?? NONE}
-${task.ignoredFilesDigest ? `- Ignored Files Digest: ${task.ignoredFilesDigest}\n` : ""}${
+${task.evidence && task.evidencePlace ? `- Commands Ran: ${task.evidencePlace}\n` : ""}${task.ignoredFilesDigest ? `- Ignored Files Digest: ${task.ignoredFilesDigest}\n` : ""}${
   task.packagesDigest ? `- Packages Digest: ${task.packagesDigest}\n` : ""}${
   task.allowedTestChecks ? `- Allowed Test Checks:\n${listToMarkdown(dependencyLines(task.allowedTestChecks))}\n` : ""}${
   task.allowedUntested ? `- Allowed Untested:\n${listToMarkdown(dependencyLines(task.allowedUntested))}\n` : ""}${
@@ -152,6 +153,8 @@ export function parseTasks(markdown: string): AgentTask[] {
     const evidence = parseEvidence(list("Evidence"));
     const hasOutcome = lines.some((line) => line.startsWith("- Evidence:"));
     const ignoredFilesDigest = optionalField("Ignored Files Digest");
+    // Kept out of the digest and the list sections, so that older versions still accept the record.
+    const evidencePlace = parsePlace(optionalField("Commands Ran"));
     const reasons = (name: string) => list(name).flatMap((line) => parseReason(line) ?? []);
     const packagesDigest = optionalField("Packages Digest");
     const named = (name: string) => reasons(name).map((item) => ({ name: item.subject, reason: item.text }));
@@ -179,7 +182,7 @@ export function parseTasks(markdown: string): AgentTask[] {
       ...(allowedDependencies.length ? { allowedDependencies } : {}),
       ...(behaviorTests.length ? { behaviorTests } : {}),
       ...(statedReasons.length ? { reasons: statedReasons } : {}),
-      ...(hasOutcome ? { claims: parseClaims(list("Claims"), evidence), evidence } : {})
+      ...(hasOutcome ? { claims: parseClaims(list("Claims"), evidence), evidence, ...(evidencePlace ? { evidencePlace } : {}) } : {})
     };
   });
 }
@@ -314,6 +317,7 @@ export async function verifyAndCompleteTask(
     claims: evaluateClaims(claims, evidence).map((claim) =>
       (missingTests.some((item) => item.command === claim.command) ? { ...claim, status: "unproven" as const } : claim)),
     evidence,
+    evidencePlace: currentPlace(),
     reasons: options.reasons?.length ? options.reasons : undefined
   };
   // Reads the file again, so records changed while the commands ran are kept.

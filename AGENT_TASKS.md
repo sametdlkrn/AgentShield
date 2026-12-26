@@ -1520,4 +1520,42 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/git/hiddenChanges.test.ts
   - CHANGELOG.md
 
+### TASK-20261226204039
+- Agent: agent
+- Status: completed
+- Scope: Show when a result differs from the recorded one
+- Summary: 
+- Base Commit: 4cb991f2d4af138ad41f9da4424ff80a6b2404e5
+- Contract Digest: sha256:2fe67505fa22ba81951ada6df21f3ac0fa52dd7734a47952d9a018fe05a0a68b
+- Ignored Files Digest: none
+- Packages Digest: sha256:057f71b50d3927889ab319c09a509a4fec875e99974e5444d8d2d4327d5bf180
+- Behavior Tests:
+  - 1 [command 3]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npx vitest run src/core/resultDifference.test.ts src/cli/resultDifference.test.ts --bail 1
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: The result difference tests pass
+  - [verified] 3: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-26T20:41:56.859Z on sha256:cd0e87589604a7626f56e481fc15eaff2debf583c9d934b5d7862caad23ca12a: npm run build
+  - 2: exit 0 at 2026-12-26T20:42:50.981Z on sha256:cd0e87589604a7626f56e481fc15eaff2debf583c9d934b5d7862caad23ca12a: npx vitest run src/core/resultDifference.test.ts src/cli/resultDifference.test.ts --bail 1
+  - 3: exit 0 at 2026-12-26T21:00:15.972Z on sha256:cd0e87589604a7626f56e481fc15eaff2debf583c9d934b5d7862caad23ca12a: npm test -- --bail 1
+- Allowed Files:
+  - src/core/resultDifference.ts
+  - src/core/resultDifference.test.ts
+  - src/cli/resultDifference.test.ts
+  - src/core/regression.ts
+  - src/core/report.ts
+  - src/core/reportCollector.ts
+  - src/core/reportMarkdown.ts
+  - src/core/tasks.ts
+  - src/core/types.ts
+  - docs/report.md
+  - CHANGELOG.md
+
 <!-- AGENTSHIELD_TASKS_END -->

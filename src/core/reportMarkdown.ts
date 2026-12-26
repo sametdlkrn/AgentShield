@@ -178,13 +178,16 @@ function scopeExceptions({ answers }: DecisionReport): string[] {
     : [];
 }
 
+const result = (exitCode: number | null) =>
+  (exitCode === null ? "Did not finish" : exitCode === 0 ? "Passed" : `Failed (exit code ${exitCode})`);
+
 function commandRuns({ answers }: DecisionReport): string[] {
   return answers.commandRuns.length
-    ? table(["Command", "Result", "Ran on the code as it is now", "Time"], answers.commandRuns.map((run) => [
-      run.command,
-      run.exitCode === null ? "Did not finish" : run.exitCode === 0 ? "Passed" : `Failed (exit code ${run.exitCode})`,
-      run.onDeliveredCode ? "Yes" : "No, or not known",
-      run.ranAt ? readableTime(run.ranAt) : "Never"
+    ? table(["Command", "Result", "Ran on the code as it is now", "Time"], answers.commandRuns.flatMap(({ command, exitCode, onDeliveredCode, ranAt, earlier }) => [
+      [command, result(exitCode), onDeliveredCode ? "Yes" : "No, or not known", ranAt ? readableTime(ranAt) : "Never"],
+      ...(earlier
+        ? [[`${command} (recorded in the task, does not count)`, result(earlier.exitCode), onDeliveredCode && earlier.sameCode ? "Yes" : "No, or not known", readableTime(earlier.ranAt)]]
+        : [])
     ]))
     : ["The task names no command."];
 }
