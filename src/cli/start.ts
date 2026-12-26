@@ -18,7 +18,7 @@ import { ask, askList, askRequired, canAsk, confirm } from "./ask";
 import { ContractOptions, readContract } from "./contractOptions";
 import { heading } from "./output";
 
-export type StartOptions = Omit<ContractOptions, "scope" | "files"> & { scope?: string; files?: string; from?: string; try?: boolean };
+export type StartOptions = Omit<ContractOptions, "scope" | "files"> & { scope?: string; files?: string; from?: string; try?: boolean; /** The guide has shown the contract already, and names the next step itself. */ guided?: boolean };
 
 /** How the user starts AgentShield. A project can set its own wrapper. */
 export const commandName = () => process.env.AGENTSHIELD_COMMAND || "agentshield";
@@ -56,7 +56,7 @@ export async function startTask(root: string, branch: string | undefined, option
   if (unpushed) {
     console.log(pc.yellow(`Your local ${target.name} has ${unpushed} commit(s) that ${target.ref} lacks. They are not in the new branch.`));
   }
-  if (!asked) {
+  if (!asked && !options.guided) {
     printContract(input);
   }
 
@@ -67,8 +67,10 @@ export async function startTask(root: string, branch: string | undefined, option
     console.log("Keep this code where the agent cannot change it. It is not shown again.");
     console.log(`Check the finished work with: ${commandName()} report --require-accepted --approved ${code}`);
   }
-  console.log("");
-  console.log(`When the agent is done, run: ${commandName()} finish${options.from ? ` --into ${options.from}` : ""}`);
+  if (!options.guided) {
+    console.log("");
+    console.log(`When the agent is done, run: ${commandName()} finish${options.from ? ` --into ${options.from}` : ""}`);
+  }
   if (options.try !== false) {
     await tryCommands(root, task);
   }
@@ -103,7 +105,7 @@ async function tryCommands(root: string, task: AgentTask): Promise<void> {
   console.log("repair these tests first, then start the task again. A command that needs .env or another file git ignores can also fail here.");
 }
 
-async function requireCleanFolder(root: string, config: AgentShieldConfig): Promise<void> {
+export async function requireCleanFolder(root: string, config: AgentShieldConfig): Promise<void> {
   const changes = await getGitChanges(root, null, undefined, { withText: false });
   if (changes.gitError) {
     throw new Error(changes.gitError);
@@ -155,13 +157,13 @@ async function completeContract(root: string, branch: string | undefined, option
   return { name, asked: missing.length > 0, contract: { ...options, scope, files, preserve, accept, behaviorCommand } };
 }
 
-async function readScripts(root: string): Promise<string[]> {
+export async function readScripts(root: string): Promise<string[]> {
   const manifest = await fs.readJson(path.join(root, "package.json")).catch(() => undefined);
   return ["build", "test", "lint", "typecheck", "check"].filter((name) => typeof manifest?.scripts?.[name] === "string")
     .map((name) => (name === "test" ? "npm test" : `npm run ${name}`));
 }
 
-function printContract(input: ReturnType<typeof readContract>): void {
+export function printContract(input: ReturnType<typeof readContract>): void {
   const behaviors = input.protectedBehaviors ?? [];
   const commands = input.acceptanceCommands ?? [];
   const linked = (behavior: string) => input.behaviorTests?.find((item) => item.behavior === behavior);

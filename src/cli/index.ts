@@ -31,6 +31,7 @@ import { contractOptions, collect, readContract } from "./contractOptions";
 import { finishTask } from "./finish";
 import { setUpGithub } from "./github";
 import { GITHUB_CHECKS, runGithubCheck } from "./githubChecks";
+import { guide } from "./guide";
 import { answerHook, readAgent, showGuard, switchGuard } from "./guard";
 import { quickCheck } from "./quick";
 import { printApprovalLine, printCreatedTask, startTask } from "./start";
@@ -249,7 +250,7 @@ const program = new Command();
 
 program
   .name("agentshield")
-  .description("Protect projects from unsafe AI coding agent changes.")
+  .description("Check what an AI coding agent really changed. Without a command, it shows where your task stands and guides you to the next step.")
   .version(VERSION)
   .option("-C, --cwd <path>", "Project root", process.cwd());
 
@@ -553,5 +554,13 @@ program
     const root = normalizeRoot(program.opts().cwd);
     printProtectedWarnings(await checkChanges(root, await loadConfig(root)));
   }));
+
+// Only without a command, so that a mistyped one still gets an error and a suggestion.
+const given = program.parseOptions(process.argv.slice(2));
+if (!given.operands.length && !given.unknown.length) {
+  program.action(() => run(async () => {
+    process.exitCode = await guide(normalizeRoot(program.opts().cwd), () => program.outputHelp());
+  }));
+}
 
 export const finished = program.parseAsync(process.argv);

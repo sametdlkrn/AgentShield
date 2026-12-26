@@ -48,6 +48,13 @@ export async function fetchTarget(root: string, wanted: string | undefined, opti
   if (remote) {
     await runGitInTerminal(root, ["fetch", "--quiet", remote]);
   }
+  return findTarget(root, wanted, option);
+}
+
+/** The same branch as `fetchTarget`, from what this computer already knows. */
+export async function findTarget(root: string, wanted: string | undefined, option: string): Promise<Target> {
+  const git = userGit(root);
+  const remote = await findRemote(git);
   const folder = remote ? `refs/remotes/${remote}/` : "refs/heads/";
   const head = remote && !wanted
     ? (await git(["symbolic-ref", "--quiet", `${folder}HEAD`]).catch(() => "")).trim().slice(folder.length)
