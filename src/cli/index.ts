@@ -16,6 +16,7 @@ import { scanProject, writeContext } from "../core/projectScanner";
 import { checkBeforeMerge, premergeExitCode, renderPremerge } from "../core/premerge";
 import { renderReportMarkdown } from "../core/reportMarkdown";
 import { ApprovalError, createReport } from "../core/reportCollector";
+import { DEFAULT_SECONDS } from "../core/quickCheck";
 import { checkChanges, failOnRiskExitCode, isCheckPassing, isVerified } from "../core/risk";
 import { resolveTaskConflict } from "../core/taskMerge";
 import { detectTaskOverlaps, ensureTasksFile, createTask, listTasks, verifyAndCompleteTask } from "../core/tasks";
@@ -31,6 +32,7 @@ import { finishTask } from "./finish";
 import { setUpGithub } from "./github";
 import { GITHUB_CHECKS, runGithubCheck } from "./githubChecks";
 import { answerHook, readAgent, showGuard, switchGuard } from "./guard";
+import { quickCheck } from "./quick";
 import { printApprovalLine, printCreatedTask, startTask } from "./start";
 import {
   formatProblem,
@@ -336,6 +338,15 @@ contractOptions(program.command("start"), false)
   .option("--no-try", "Do not run the commands once on the starting code")
   .description("Start a task: create a branch from the newest default branch, record the contract, and show the approval line; asks for what is missing")
   .action((branch, options) => run(async () => startTask(normalizeRoot(program.opts().cwd), branch, options)));
+
+program
+  .command("quick")
+  .option("--seconds <seconds>", "How long the commands and tests may take together", String(DEFAULT_SECONDS))
+  .option("--task <taskId>", "Task to look at, when more than one is open or it is already finished")
+  .description("Look for a mistake before a commit: the scope, then the commands with only the tests that use the changed code; never a verdict")
+  .action((options) => run(async () => {
+    process.exitCode = await quickCheck(normalizeRoot(program.opts().cwd), options);
+  }));
 
 program
   .command("finish")

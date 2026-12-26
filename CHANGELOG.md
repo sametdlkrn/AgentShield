@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New command `agentshield quick` for a fast look before a commit. It checks the scope and removed or skipped tests, then runs the commands with only the test files that changed or use the changed code, and stops at the first problem or after 60 seconds (`--seconds`). It names every such test file that gave no result, and it never gives a verdict: `finish` and `report` stay the full check.
 - On Windows, AgentShield starts git directly where it only reads. The `git` on the PATH is usually a small program that starts the real one, so each call cost two processes. This shortens `report` and the other checks. Commands that commit, push or fetch still use the `git` on the PATH.
 
 ## 0.8.1
