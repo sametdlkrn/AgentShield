@@ -1231,4 +1231,31 @@ Tasks define what each AI coding agent is allowed to touch.
   - README.md
   - CHANGELOG.md
 
+### TASK-20261226081612
+- Agent: agent
+- Status: completed
+- Scope: Prepare version 0.8.1
+- Summary: 
+- Base Commit: 8b757361ed06e47d4321bcfa987d72a8d04bc5fa
+- Contract Digest: sha256:ddff06327e69bcfb9fa718b98d811922da4c2cb3e202c23a8cec66830a00fd1c
+- Ignored Files Digest: none
+- Packages Digest: sha256:bb6dadad00216b0b55f1fe0a7abc79d9ea2dfa3b34796fac108bbf9341ace1fc
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands keep working
+- Acceptance Commands:
+  - npm run build
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-26T08:17:06.926Z on sha256:7475b460ca980baef5dbe0608b8468a85534fe432feb05084771bfb6153a354a: npm run build
+  - 2: exit 0 at 2026-12-26T08:23:41.214Z on sha256:7475b460ca980baef5dbe0608b8468a85534fe432feb05084771bfb6153a354a: npm test -- --bail 1
+- Allowed Files:
+  - package.json
+  - CHANGELOG.md
+  - src/utils/version.ts
+
 <!-- AGENTSHIELD_TASKS_END -->

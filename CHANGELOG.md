@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.8.1
 
+- `report` no longer accepts a task whose only acceptance command runs a test added during the task. Before, this could happen when `--files` allowed the new test with a pattern such as `src/**`, although no test from before the task had run.
 - `report` no longer gives `insufficient_evidence` for a correct task because one command runs only tests added during the task. Before, it said that the command hides failures. Such a command does not show that existing behavior was kept, so another command must run the tests from before the task.
 
 ## 0.8.0
