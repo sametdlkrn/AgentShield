@@ -291,34 +291,21 @@ You need these only to change a task or to work without `start` and `finish`.
 
 ## Can you trust it?
 
-**What you can check**
+**What speaks for it**
 
 - The source code is public under the MIT license, and its [tests run on GitHub](https://github.com/sametdlkrn/AgentShield/actions/workflows/ci.yml) for every change to `main`.
-- AgentShield needs no account and no AI key, and has no telemetry. It does not send your code to us or to an AI service. It uses the network only through git, with your own repository, for example when you confirm a push.
-- AgentShield is developed with AgentShield. The task records are in [AGENT_TASKS.md](AGENT_TASKS.md).
+- It needs no account and no AI key, and has no telemetry. It does not send your code to us or to an AI service. It uses the network only through git, with your own repository.
 - The checks are fixed rules and the commands you chose. No AI model judges the work.
-
-**What package scanners report**
-
-Scanners such as [Socket](https://socket.dev/npm/package/agentshield-contract) list what a package is able to do. These alerts are not known vulnerabilities. For AgentShield they are right, and this is why:
-
-| Alert | Why AgentShield does it |
-| --- | --- |
-| Shell access | It runs the commands you wrote into the task, such as `npm test`, in the shell, because running them is the check. It also starts git and, for Python projects, Python. A report on work you do not trust runs that code, so read [what it cannot do](#can-you-trust-it) first. |
-| Environment variable access | It reads the folders of Claude Code and Codex (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), your Node.js and git settings, and on GitHub the approval codes and the pull request. Git and your commands get your environment variables too, as when you start them yourself. |
-| URL strings | The code holds one address, `github.com`. It builds the links to your repository that you see in the terminal. AgentShield does not open them. |
-
-Neither AgentShield nor the packages it installs contain code that opens a network connection. Git does, and your own commands can.
 
 **What it cannot do**
 
-- It is not a lock. [`guard`](#a-quick-look-while-the-agent-works) stops direct edits and open writes from the terminal by Claude Code and Codex. It does not stop what a script or another program writes, and it does not cover other agents. The report shows afterwards what happened.
-- It is only as good as your tests. The report lists [changed lines that no test ran](#changed-lines-that-no-test-ran) and [changes that no test notices](#changes-that-no-test-notices), and does not accept them without your permission, but it cannot know what a test should have asked. `ACCEPTED` does not prove that the code is free of errors.
-- It does not judge what a claim says. "Verified" means that the linked command passed. "All tests pass" can be measured that way. "The payment system is secure" cannot, whatever the exit code is.
-- A report on your computer and one on GitHub [do not cover the same](#local-report-and-github-report).
-- Your commands run code the agent may have written, with your permissions. AgentShield is not a sandbox.
-- An agent under your user account could change AgentShield itself. For a result that does not depend on your computer, use the [GitHub checks](#github-checks). [Approval codes](docs/task-contracts.md#approval-codes) explains the remaining gaps.
-- It is a young project, and nobody outside it has audited it. Please report security problems as described in [SECURITY.md](SECURITY.md).
+- **It is only as good as your tests.** It cannot know what a test should have asked. `ACCEPTED` does not prove that the code is free of errors.
+- **It does not judge what a claim says.** "Verified" means that the linked command passed, not that the sentence is true.
+- **It is not a lock and not a sandbox.** Your commands run code the agent may have written, with your permissions. `guard` stops direct edits, but not what a script writes.
+- **An agent under your user account could change AgentShield itself.** For a result that does not depend on your computer, use the [GitHub checks](docs/github-checks.md).
+- **It is a young project**, and nobody outside it has audited it.
+
+[All limits, and why package scanners show alerts](docs/trust.md). Please report security problems as described in [SECURITY.md](SECURITY.md).
 
 ## If something goes wrong
 
@@ -338,205 +325,11 @@ Every option of a task, approval codes, the settings file, and what AgentShield 
 
 ## Decision report
 
-[How to read the report](#how-to-read-the-report) explains its parts. This section describes the rules behind them. In JSON the steps and answers are under `answers`; `answers.hints` holds the points that do not change the verdict.
+The rules behind each verdict: [docs/report.md](docs/report.md).
 
-The part "What this verdict does not tell you" lists skipped or unchecked files, code you allowed without a test, deleted code, a behavior that rests only on your choice of command, and the text of the agent's claims. In JSON this list is `notCovered`. It does not change the verdict.
+## Several branches, and undoing work in detail
 
-```bash
-agentshield report <taskId>
-agentshield report <taskId> --json
-agentshield report <taskId> --out ../agentshield-reports
-agentshield report <taskId> --require-accepted --approved <code>
-```
-
-The report covers one task: its scope, everything changed since its starting commit, the tests that existed then, its protected behaviors, its completion claims, and its acceptance commands. The verdict is one of:
-
-- `accepted`: every check passed, and the approval code matches the task.
-- `rejected`: at least one check failed, for example a file outside the scope or a failed command.
-- `insufficient_evidence`: nothing failed, but something was never recorded or shown. The report lists each gap.
-
-A protected behavior counts as preserved only when its own test shows it; see [Existing behavior](#existing-behavior). A protected file needs its own entry in `--files`; a wider glob does not cover it. With `--approved`, the report runs the acceptance commands itself. Without it, the recorded results are shown.
-
-A result counts only for the exact code it ran on. Each run is stored with a digest of the project's files, and the report compares it with the files as they are now. The digest is the same before and after a commit and in another clone. It leaves out files that git ignores, `ignorePaths`, `AGENT_TASKS.md` and `AGENT_CONTEXT.md`. A command that changes project files while it runs gives no usable result. With `--approved`, neither does a command that fails while the packages listed in `package.json` are not installed. Results recorded by an older version have no digest, so run `task complete` again.
-
-An added dependency is rejected when nobody gave a reason. With only the agent's reason the verdict is `insufficient_evidence`, because the decision is yours. It passes when the contract allows it with `--allow-dependency`. AgentShield compares the entries of `package.json`, including overrides and a known name that now points to another source. For other manifests it recognises, such as `requirements.txt` or `Cargo.toml`, it reports every change under the file's path. An allowed dependency from the registry adds no risk when `package.json` has no other change. AgentShield does not inspect lockfiles, so review a change to one yourself.
-
-A Python package can also be used without being listed anywhere, because it happens to be installed. The program then stops at the import in a clean installation. When changed Python code imports a package for the first time and neither a dependency file nor a listed package brings it, the verdict is `insufficient_evidence`. Read are `requirements*.txt`, `pyproject.toml`, `Pipfile`, `setup.py`, `setup.cfg`, conda's `environment.yml` and Dockerfiles. An import inside `try ... except ImportError` does not count. A package listed only for development counts as listed. This needs Python 3.10 or newer.
-
-`--out` writes `<taskId>.json` and `<taskId>.md`. Choose a folder outside the project, or the reports count as changed files. `--require-accepted` exits with `0` for accepted, `2` for rejected, and `1` for insufficient evidence. A code that matches no record exits with `2` and prints no report.
-
-### Local report and GitHub report
-
-`ACCEPTED` in one place does not stand for the other. Use both.
-
-| | On your computer | On GitHub, or in another clone |
-| --- | --- | --- |
-| Protected files that git ignores, such as `.env` | Compared with the start of the task | Not checked, because of `--skip-ignored-files`. The report says so under the verdict. |
-| Installed packages, such as `node_modules` | [Compared](docs/task-contracts.md#installed-packages) with the start of the task | Installed again from the lockfile, not compared |
-| AgentShield itself | An agent under your account could change it | The version is set on the default branch |
-
-### Existing behavior
-
-An agent can break a feature and edit its test so that everything still passes. With `--approved`, `report` therefore also uses the tests as they were when the task started:
-
-1. It checks out the starting commit into a temporary folder, adds the present code, and keeps the original tests, helpers, snapshots and test settings. Your project folder is not changed. Installed packages are linked, not copied.
-2. It runs the acceptance commands there. If one fails, it runs them on the original code too, and repeats the failed run. Only tests that pass on the original code and fail twice on the present code count as broken behavior.
-3. For a behavior linked with `--behavior-test`, it breaks each linked test file on purpose in the copy. A command that still passes does not run that file, so it proves nothing.
-4. It makes every original test file fail at once in the copy. A test command, such as `pytest` or `npm test`, that still passes hides failures, so its result counts as missing evidence. The exception is a command that runs only tests added during the task: it counts, once it fails with those tests broken too, but it does not show that existing behavior was kept. Another command that still passes, such as a build, runs no tests. The report says so, and it does not accept the task when no command at all runs the tests your project already has.
-5. For a behavior linked with `--behavior-command` to a command that was not seen to run a test, it breaks all code in a fresh copy. A command that still passes does not look at the code, so it proves nothing.
-
-When no existing test, helper or test setting changed, the normal run already covers the original tests and step 1 and 2 are skipped.
-
-| Result | Meaning |
-| --- | --- |
-| Certain, fails the report | An original test fails on the present code. A test was removed, skipped, or pushed aside by `it.only`. |
-| Worth a look | A test has fewer assertions or was edited, shared setup changed, or a helper, snapshot or test setting changed. There is a new `conftest.py` or `__mocks__` file. This does not affect the verdict. |
-| Not known | The behavior has no linked test, the test was already skipped, no command runs it, the linked command does not look at the code, a test command passes although its tests fail, or the original tests cannot run in the copy. |
-
-```bash
-agentshield task create --agent codex --scope "Password reset" --files "src/auth/**" \
-  --preserve "Login works" --behavior-test "1: src/auth/login.test.ts" --accept "npm test"
-```
-
-With only `--behavior-command`, AgentShield relies on your word that the command tests this behavior. When it did not see a test run, the report says so under the verdict. `--behavior-test` also shows that the command runs the named test. If an existing test has to change, name that file itself in `--files`. A glob such as `src/**` does not allow it. For work already done, use `--replaces`.
-
-Limits:
-
-- A behavior is only as well protected as its original test. What that test does not check is not noticed.
-- Removed and skipped tests are read one by one in JavaScript, TypeScript and Python. For other languages only deleted and edited test files are reported. Test files are recognized by common names such as `*.test.ts`, `test_*.py` and `*_test.go`; tests inside source files, as in Rust, are not recognized.
-- Tests that need `.env`, the `.git` folder, a submodule or another file that git ignores may not run in the copy. They count as missing evidence, not as passed.
-- Moving code that an original test imports makes that test fail.
-- Tests that were already failing cannot show anything. `start` tries the commands on the starting code and names those that fail, so that you can repair them first.
-- The acceptance commands run up to four times in all, plus one to four short runs with failing tests or broken code, plus once or twice for each linked test file, and once more for the untested lines below. Then come up to ten minutes for the [changes that no test notices](#changes-that-no-test-notices).
-
-### Code that looks for a test
-
-Code can behave correctly only while a test runs, for example behind `if "pytest" in sys.modules` or `process.env.NODE_ENV === "test"`. Passing tests then say nothing about real use. When changed code outside the test files looks for such a sign, the report names the line and the verdict is `insufficient_evidence`. If you agree with it, allow it with `--allow-test-check`.
-
-AgentShield knows the usual signs of pytest, unittest, Vitest, Jest and Node's test runner, and variables such as `TESTING`. A hidden way, or a check such as `typeof window`, is not recognized. The part that no test reached is then still in the next list.
-
-### Changed lines that no test ran
-
-A test can pass because it never reaches the changed code. With `--approved`, `report` runs the acceptance commands once more in a temporary copy. In that copy every changed place in a JavaScript, TypeScript or Python file reports that it was reached. The report then lists the rest:
-
-| File | Line | Did not run |
-| --- | --- | --- |
-| src/price.js | 2 (part) | return 0; |
-| src/upload.tsx | 40-46 | function warn() { |
-
-"Part" means that another part of the line did run. When a condition changed, both of its outcomes must have been reached. While a line is listed, the verdict is `insufficient_evidence`. Ask for a test, or allow the file with `--allow-untested`.
-
-Limits:
-
-- A line that ran can still be wrong. If a test runs it but does not check its result, it is not listed.
-- Only code that runs in Node.js or Python is seen. Code that your tests run in a real browser is listed although it ran.
-- Python needs version 3.11 or newer. On 3.11 it cannot be measured while a coverage tool runs. A command that sets `PYTHONPATH` itself, or `tox`, can keep AgentShield from seeing the tests. The report says so.
-- Test files are left out. Changed code in other languages is named as not measured. The next step tries it instead.
-- When the commands do not work in the copy, the report says that it could not measure, instead of listing lines.
-
-### Changes that no test notices
-
-A test can run a line without checking its result. With `--approved`, `report` therefore puts the old code back in a temporary copy, one change at a time, and runs the acceptance commands. When they all still pass, no test can tell the old behavior from the new one:
-
-| File | Line | Before | Now |
-| --- | --- | --- | --- |
-| src/risk.ts | 40 | if (score > 60) return "HIGH"; | if (score > 80) return "HIGH"; |
-
-Passing tests say nothing about such a change, so the verdict is `insufficient_evidence`. There are two ways to settle it:
-
-- Ask for a test that fails with the old code.
-- Allow the file, because the change was only meant to tidy up or because you checked it yourself. Only you can do that, in the task: `agentshield task create --replaces <approval code> ... --allow-untested "src/risk.ts: <reason>"`. The report names the file and your reason under the verdict. The agent cannot do this for you, because the task then has another approval code.
-
-This works for every programming language.
-
-- It stops after ten minutes. A change that was not tried counts as missing evidence, never as passed. The report says how many minutes to allow with `--try-minutes`. When a Vitest or Jest command takes ten seconds or more, the tests that use the changed file run first. If one of them fails, the change was noticed and the other tests are not needed. If they pass, the whole command still runs. With other slow tests, name the quickest command first in `--accept`, because one failing command is enough. Let the test command stop at its first failure too, for example `--accept "npx vitest run --bail 1"`, `"npx jest --bail"` or `"pytest -x"`.
-- Changes up to two lines apart are put back together. A new file is taken away as a whole, when its lines could not be measured.
-- Deleted code is not tried, and neither are files that are not program code, such as styles and settings. The report names them under the verdict.
-- A change that is not listed was noticed by some test. That does not show that it is right. For a mistake that no test asks about, in code that a test does notice, you still have to read the change.
-
-### Does the same work always get the same verdict?
-
-Yes, when the code, the task and the options are the same, with two exceptions:
-
-- **Time.** A slow computer can try fewer changes in ten minutes. The verdict can then be `insufficient_evidence` where a faster one accepts. It is never the other way round: nothing is accepted because the time was up.
-- **Tests that do not always give the same result.** AgentShield repeats a failed original test, but it cannot make an unreliable test reliable.
-
-The report on GitHub uses the same rules, but [does not cover the same files](#local-report-and-github-report). `check` and `finish` give no verdict. `check` shows risk and scope, `finish` shows whether your commands pass. Only `report` decides.
-
-## Several agents at once
-
-Two changes can each be fine and still break each other, even when git merges them without a conflict. `combine` tests them together before you merge anything:
-
-```bash
-agentshield combine feature/reset feature/sessions --into origin/main \
-  --approved <code of the first task> --approved <code of the second task>
-```
-
-It merges the committed work into a temporary copy and runs the acceptance commands of all these tasks there. Your branches and project folder are not changed. When a command fails, it runs on each branch alone as well, and once more on the combined code.
-
-| Result | Meaning |
-| --- | --- |
-| Problems, `CONFLICT`, exit code `2` | Git cannot merge the branches. A command passes with its own branch alone and fails twice on the combined code. One branch removes or skips a test linked to another task's behavior. |
-| Not known, `INSUFFICIENT EVIDENCE`, exit code `1` | A branch has no approved task, a behavior has no linked test, a command fails on its own branch too, or there is uncommitted work. Another branch changes dependencies, which the copy may lack. |
-| Worth a look | Two branches changed different places in one file, or one uses a JavaScript or TypeScript file that another changed. This does not affect the verdict. |
-| `COMPATIBLE`, exit code `0` | Every command passes on the combined code. |
-
-`COMPATIBLE` covers only what the commands test, and does not replace the report of each task. Needs Git 2.38 or newer. The limits of [temporary copies](#existing-behavior) apply here too.
-
-### Before every merge
-
-`premerge` finds the other open branches itself and tries yours with each of them, one pair at a time:
-
-```bash
-agentshield premerge feature/login --into origin/main --approvals approvals.txt
-```
-
-`approvals.txt` has the lines of the `AGENTSHIELD_APPROVALS` variable, `<branch> <approval code>`. The branches are looked up where the target is: with `origin/main`, the pushed ones. Merged and deleted branches are skipped, and open branches without a line are named as not checked.
-
-For example, one agent changes what a session holds while another renews the login screen that reads it. Both pass their own tests, and git merges them. `premerge` runs both tasks' tests on the merged code and shows the failure. It sees only what a test of one of the tasks covers.
-
-Exit code `2` means that the pair itself breaks. `1` means that something could not be shown, for example because the other branch is unfinished or cannot be merged on its own. Three branches that break only together are not found until one of them is merged. On GitHub this runs for [every pull request](docs/github-checks.md).
-
-### After the first branch is merged
-
-Bring the other branch up to date and check it again:
-
-```bash
-git fetch
-git merge origin/main
-agentshield task resolve   # only when git reports a conflict in AGENT_TASKS.md
-git commit --no-edit       # only after a conflict
-agentshield report --approved <code> --target origin/main
-```
-
-With `--target`, `check` and `report` leave out work that came from that branch, so the other agent's files do not count as outside the scope. `report` also uses the target's present tests as the original ones, runs the commands of tasks merged in the meantime, and reports missing evidence while the branch lacks commits of the target. A local branch or remote-tracking ref can be moved by an agent on your computer; on GitHub the target comes from GitHub itself.
-
-## Undoing one agent's work
-
-`undo-plan` answers whether one task can be taken back without breaking the others:
-
-```bash
-agentshield undo-plan <taskId> --from origin/main
-agentshield undo-plan <taskId> --from origin/main --with feature/sessions --approved <code of the task on that branch>
-```
-
-It finds the commits that brought the task, undoes them in a temporary copy, and runs the acceptance commands of every remaining task there. With `--with`, it also merges that open branch into the result and runs the commands of its approved tasks. Your files and branches are not changed. When the undo is possible, the plan ends with the commands for you to run. They work on a new branch and record the undo as a task, so it can go through a pull request like any other change.
-
-| Verdict | Exit code | Meaning |
-| --- | --- | --- |
-| `SAFE TO UNDO` | `0` | Git can undo it, and every command of the other tasks still passes. |
-| `UNCERTAIN` | `1` | No break was shown, but something is open: commits that may belong to the task, code that still imports a deleted file, changed packages, a command that already failed before, or a branch without an approval code. |
-| `BREAKS OTHER WORK` | `2` | A command of another task passes now and fails twice after the undo, that task loses its only linked test, or an open branch no longer merges or would bring the undone work back. |
-| `CANNOT BE UNDONE ON ITS OWN` | `2` | Later work changed the same or neighboring lines, or the same merge also brought another task. |
-
-Files that the undo and later work both changed in different places are listed under "Worth a look". They do not affect the verdict.
-
-- **Finding the work.** A task merged with a pull request is one merge or squash commit, which is certain. For commits made directly on the branch, AgentShield lists those that may belong to the task and asks you to name them all with `--commit`.
-- **Tasks that belong together**, for example after `--replaces`, are undone together with `--also <taskId>`.
-- **Work that is not merged yet** needs no undo: leave its branch out. To take one task out of a branch that holds several, pass that branch as `--from`.
-- **Uncommitted edits** are not covered. `revert-unrelated` discards those when they are outside the task scope, and it changes your files.
-
-`SAFE TO UNDO` covers only what the commands test. The commands come from the task records on the `--from` branch and run with your permissions, so name a branch whose tasks you accepted. The limits of [temporary copies](#existing-behavior) apply here too. Needs Git 2.38 or newer.
+[docs/several-branches.md](docs/several-branches.md)
 
 ## GitHub checks
 

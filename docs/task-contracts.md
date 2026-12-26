@@ -18,8 +18,8 @@ Optional parts of the contract:
 - `--allow-dependency "zod: validates the form"` lets the agent add that dependency. The reason is required. Any other added dependency fails `check`.
 - `--behavior-test "1: src/auth/**/*.test.ts"` records which tests cover the first `--preserve` behavior.
 - `--behavior-command "1: 2"` links the first behavior to the second `--accept` command. The behavior then counts as preserved when that command passes with the original tests, without a claim from the agent.
-- `--allow-test-check "src/log.ts: no logging in tests"` lets the changed code in that file [look at whether a test is running](../README.md#code-that-looks-for-a-test). The reason is required.
-- `--allow-untested "src/list.ts: only tidied up"` accepts the changed code in that file [without a test that notices it](../README.md#changes-that-no-test-notices). The reason is required, and the report shows it under the verdict. A pattern such as `"src/**: only tidied up"` works too.
+- `--allow-test-check "src/log.ts: no logging in tests"` lets the changed code in that file [look at whether a test is running](report.md#code-that-looks-for-a-test). The reason is required.
+- `--allow-untested "src/list.ts: only tidied up"` accepts the changed code in that file [without a test that notices it](report.md#changes-that-no-test-notices). The reason is required, and the report shows it under the verdict. A pattern such as `"src/**: only tidied up"` works too.
 - `--replaces <approval code>` changes a contract you approved earlier, for example to allow one more file. Repeat the other options. The new task keeps the old starting point, so everything done since then is still measured. Use only the new code afterwards.
 
 The task records the current commit. `agentshield check` then measures everything changed since that commit, including changes the agent has already committed. With several active tasks it measures from their common ancestor. `--files` is required; pass `"**"` to allow every file on purpose.

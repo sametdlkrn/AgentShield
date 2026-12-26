@@ -1431,4 +1431,34 @@ Tasks define what each AI coding agent is allowed to touch.
   - README.md
   - CHANGELOG.md
 
+### TASK-20261226200539
+- Agent: agent
+- Status: completed
+- Scope: Move details from the README to docs
+- Summary: 
+- Base Commit: 4cf0d6833b72d7027e8775e4d7859ce0b254feb6
+- Contract Digest: sha256:0760740015540094a243e0a991c48f0629f59f3e3b9e025d9076715b88b54e52
+- Ignored Files Digest: none
+- Packages Digest: sha256:a0912989adf940b5075c3ee362c338ecbec60cf3b08d5f141eeba3ccd7378795
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Links work
+- Acceptance Commands:
+  - npm run build
+  - npx vitest run src/docs.test.ts
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: The links work
+- Evidence:
+  - 1: exit 0 at 2026-12-26T20:06:10.274Z on sha256:9caa937ac1e2ce7a8ec2396f5f9f8fb139cd704228830191472b3c986c4c00b6: npm run build
+  - 2: exit 0 at 2026-12-26T20:06:15.244Z on sha256:9caa937ac1e2ce7a8ec2396f5f9f8fb139cd704228830191472b3c986c4c00b6: npx vitest run src/docs.test.ts
+- Allowed Files:
+  - README.md
+  - docs/report.md
+  - docs/several-branches.md
+  - docs/trust.md
+  - docs/task-contracts.md
+  - docs/github-checks.md
+
 <!-- AGENTSHIELD_TASKS_END -->
