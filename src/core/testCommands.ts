@@ -59,7 +59,8 @@ export async function narrowCommand(root: string, command: string): Promise<Narr
     return undefined;
   }
   // A command that already names tests or folders would run those as well.
-  for (const word of [...commandWords(last), ...(script === undefined ? [] : commandWords(command))]) {
+  // The name of the script is no path: "npm test" does not name a folder "test".
+  for (const word of [...commandWords(last), ...(script === undefined ? [] : commandWords(command.replace(PACKAGE_SCRIPT, "")))]) {
     if (isTestFile(word) || (word && (await fs.stat(path.join(root, word)).catch(() => undefined))?.isDirectory())) return undefined;
   }
   // Only npm keeps options for itself unless they come after "--".
@@ -68,4 +69,32 @@ export async function narrowCommand(root: string, command: string): Promise<Narr
     takes: (file) => known.tests.test(file) && PLAIN_NAME.test(file),
     forFiles: (files) => [`${command}${separator}`, ...(known.quiet ? [known.quiet] : []), ...files].join(" ")
   };
+}
+
+/** Options after which Vitest and Jest still only leave out tests when test files are named. */
+const HARMLESS_FLAG = /^(--?(run|silent|ci|verbose|coverage|no-coverage|coverage\.enabled|passWithNoTests|runInBand|i|no-cache|globals|no-color|forceExit|detectOpenHandles|bail|b)(=\w+)?|--)$/;
+const HARMLESS_VALUE = /^(--?(bail|b|project|config|c|reporter|reporters|pool|maxWorkers|w|environment|testTimeout))$/;
+
+/**
+ * True when named test files can only make the command run fewer tests. Vitest and Jest take names as a filter on what
+ * they would run anyway, but next to another filter the names may add tests instead.
+ */
+export async function onlyRunsVitestOrJest(root: string, command: string): Promise<boolean> {
+  const script = await packageScript(root, command);
+  const words = (script ?? command).split("&&").at(-1)!.trim().split(/\s+/);
+  const runner = words.findIndex((word) => /(^|[\\/])(vitest|jest)(\.[cm]?js|\.cmd)?$/i.test(word));
+  if (runner < 0) return false;
+  const rest = words.slice(runner + 1);
+  // What follows "npm test" ends up behind the script.
+  if (script !== undefined) rest.push(...command.replace(PACKAGE_SCRIPT, "").trim().split(/\s+/).filter(Boolean));
+  for (let index = rest[0] === "run" ? 1 : 0; index < rest.length; index += 1) {
+    const [name] = rest[index].split("=");
+    if (HARMLESS_VALUE.test(name)) {
+      // A value of its own, as in "--bail 1".
+      if (!rest[index].includes("=") && /^[^-]/.test(rest[index + 1] ?? "") && (!/^--?b(ail)?$/.test(name) || /^\d+$/.test(rest[index + 1]))) index += 1;
+    } else if (!HARMLESS_FLAG.test(rest[index])) {
+      return false;
+    }
+  }
+  return true;
 }

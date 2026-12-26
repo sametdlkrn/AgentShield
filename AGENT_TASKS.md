@@ -1357,4 +1357,38 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/cli/quick.test.ts
   - CHANGELOG.md
 
+### TASK-20261226181841
+- Agent: agent
+- Status: completed
+- Scope: Try the related tests first
+- Summary: 
+- Base Commit: 7fd1e2d148fda13f5b0caee4c11450573d275764
+- Contract Digest: sha256:3bc71f9785c4d1aa77c6bd8e168ec13bec85b532ed0148efc011c4e53ee42b7d
+- Ignored Files Digest: none
+- Packages Digest: sha256:ad36c496386c2622014759748e447db3670bbb37ebda655cf54f26b0f1a2d104
+- Behavior Tests:
+  - 1 [command 3]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npx vitest run src/core/relatedTests.test.ts src/core/testCommands.test.ts src/core/affectedTests.test.ts --bail 1
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: The related tests pass
+  - [verified] 3: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-26T18:25:47.952Z on sha256:6c17db7ef9c1fac70f3acc288b9d0879af38d4d3dbc61a58d957505a79f0161f: npm run build
+  - 2: exit 0 at 2026-12-26T18:26:24.483Z on sha256:6c17db7ef9c1fac70f3acc288b9d0879af38d4d3dbc61a58d957505a79f0161f: npx vitest run src/core/relatedTests.test.ts src/core/testCommands.test.ts src/core/affectedTests.test.ts --bail 1
+  - 3: exit 0 at 2026-12-26T18:35:41.449Z on sha256:6c17db7ef9c1fac70f3acc288b9d0879af38d4d3dbc61a58d957505a79f0161f: npm test -- --bail 1
+- Allowed Files:
+  - src/core/relatedTests.ts
+  - src/core/relatedTests.test.ts
+  - src/core/testCommands.ts
+  - src/core/testCommands.test.ts
+  - src/core/unnoticedChanges.ts
+  - README.md
+  - CHANGELOG.md
+
 <!-- AGENTSHIELD_TASKS_END -->
