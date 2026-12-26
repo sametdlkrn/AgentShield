@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `agentshield` without a command is now the one place to start. It shows where your task stands, offers the steps that fit, and Enter takes the usual next one: describe a task, look for a mistake, finish, get the verdict. It explains every question with an example, offers the test commands it finds, and writes a text you can give to the agent. All commands work as before. Without a terminal it only names the next step.
+- The README is much shorter and starts with that one command. Everything else is still there, in pages of its own under `docs`: every command with an example, the report, task contracts and approval codes, several branches, trust and limits.
 - `report` needs less time to see whether a test notices each change. With Vitest and Jest, the tests that use the changed file run before all tests, so more changes can be tried within the time limit. A change still counts as unnoticed only after every command passed in full.
 - On Windows, a command that ran out of time could leave a process behind that went on for minutes, for example a test that `npm` was just starting. `quick` and `report` now stop those too, and wait until they are gone.
 - New command `agentshield quick` for a fast look before a commit. It checks the scope and removed or skipped tests, then runs the commands with only the test files that changed or use the changed code, and stops at the first problem or after 60 seconds (`--seconds`). It names every such test file that gave no result, and it never gives a verdict: `finish` and `report` stay the full check.

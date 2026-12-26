@@ -1461,4 +1461,33 @@ Tasks define what each AI coding agent is allowed to touch.
   - docs/task-contracts.md
   - docs/github-checks.md
 
+### TASK-20261226201033
+- Agent: agent
+- Status: completed
+- Scope: Shorten the README
+- Summary: 
+- Base Commit: 6a5a8abeedef142707975ecb7bb849124fca00a4
+- Contract Digest: sha256:fff1b19f88eb9282796a06139729af77afeeab4a5dec6277ccdeb93b5e12820c
+- Ignored Files Digest: none
+- Packages Digest: sha256:69c00688bcc6d250b915ee63a16174c7d7bf8b9976c8b5dd2dcb9c833df90237
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Links work
+- Acceptance Commands:
+  - npm run build
+  - npx vitest run src/docs.test.ts
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: The links work
+- Evidence:
+  - 1: exit 0 at 2026-12-26T20:11:54.208Z on sha256:5b390027211f747f33a1006cf535f077bc57d28248125fd9c6f1c102495f2481: npm run build
+  - 2: exit 0 at 2026-12-26T20:11:58.502Z on sha256:5b390027211f747f33a1006cf535f077bc57d28248125fd9c6f1c102495f2481: npx vitest run src/docs.test.ts
+- Allowed Files:
+  - README.md
+  - CHANGELOG.md
+  - docs/commands.md
+  - docs/trust.md
+  - src/docs.test.ts
+
 <!-- AGENTSHIELD_TASKS_END -->
