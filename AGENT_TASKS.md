@@ -1258,4 +1258,33 @@ Tasks define what each AI coding agent is allowed to touch.
   - CHANGELOG.md
   - src/utils/version.ts
 
+### TASK-20261226154438
+- Agent: agent
+- Status: completed
+- Scope: Start git directly on Windows
+- Summary: 
+- Base Commit: 1f426fa1952fb74a33d817dea68e26bf753da94c
+- Contract Digest: sha256:77cb59d543debf2ae350d23db30e8551c8ac98224222bf4868b02668a07e228e
+- Ignored Files Digest: none
+- Packages Digest: sha256:0662caa6342afe438590750e6ab34462b995b7a11daa9e4aff1c3394cd5bc227
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-26T15:51:04.893Z on sha256:99f9e6d9b94b2698cb48e9ba5c2dcec613604a37564886adb518f06622701fec: npm run build
+  - 2: exit 0 at 2026-12-26T16:08:40.430Z on sha256:99f9e6d9b94b2698cb48e9ba5c2dcec613604a37564886adb518f06622701fec: npm test -- --bail 1
+- Allowed Files:
+  - src/git/gitProgram.ts
+  - src/git/gitProgram.test.ts
+  - src/git/directGit.test.ts
+  - src/git/workingTree.ts
+  - CHANGELOG.md
+
 <!-- AGENTSHIELD_TASKS_END -->

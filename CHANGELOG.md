@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On Windows, AgentShield starts git directly where it only reads. The `git` on the PATH is usually a small program that starts the real one, so each call cost two processes. This shortens `report` and the other checks. Commands that commit, push or fetch still use the `git` on the PATH.
+
 ## 0.8.1
 
 - `report` no longer accepts a task whose only acceptance command runs a test added during the task. Before, this could happen when `--files` allowed the new test with a pattern such as `src/**`, although no test from before the task had run.

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import fs from "../utils/files";
+import { findGit } from "./gitProgram";
 import { forgetGitState, rememberObject, rememberState } from "./memory";
 
 /** Commands git-lfs installs itself. Any other content filter could show git the old content of a changed file. */
@@ -18,9 +19,11 @@ export class GitError extends Error {
   }
 }
 
-function createRunner(root: string, env: NodeJS.ProcessEnv): GitRunner {
+/** `direct` leaves out the small program that starts git on Windows. */
+function createRunner(root: string, env: NodeJS.ProcessEnv, direct = true): GitRunner {
+  const program = direct ? findGit(env) : { command: "git", env };
   return (args, input = "") => new Promise((resolve, reject) => {
-    const child = spawn("git", args, { cwd: root, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(program.command, args, { cwd: root, env: program.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const output: Buffer[] = [];
     const errors: Buffer[] = [];
     child.stdout.on("data", (chunk) => output.push(chunk));
@@ -45,12 +48,15 @@ const READS = new Set(["rev-parse", "ls-files", "rev-list", "check-ref-format", 
 
 /** The user's own git, with their settings and hooks. */
 export function userGit(root: string): GitRunner {
-  const git = createRunner(root, process.env);
+  const reading = createRunner(root, process.env);
+  // Hooks run only here, and they get exactly the surroundings they have in the user's own terminal.
+  const writing = createRunner(root, process.env, false);
   return async (args, input) => {
+    const reads = READS.has(args[0]);
     try {
-      return await git(args, input);
+      return await (reads ? reading : writing)(args, input);
     } finally {
-      if (!READS.has(args[0])) forgetGitState();
+      if (!reads) forgetGitState();
     }
   };
 }
