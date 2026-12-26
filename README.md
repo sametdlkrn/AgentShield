@@ -110,6 +110,8 @@ You run both commands yourself, in any git repository with at least one commit.
 
 **While the agent works**, AgentShield can stop Claude Code and Codex at a file outside the task, also when they openly write to it from the terminal. Switch this on once for your computer with `agentshield guard on`; see [guard](#a-quick-look-while-the-agent-works).
 
+**Before a commit**, `agentshield quick` looks for a mistake in about a minute. It is not a verdict; see [quick](#a-quick-look-while-the-agent-works).
+
 **When the agent says it is done**, run `agentshield finish`. It checks which files changed and runs your commands. Only when all of that passes does it ask to commit and push. Add `--no-push` to keep the work on your computer.
 
 **For the verdict**, run `agentshield report --require-accepted --approved <code>`.
@@ -155,7 +157,7 @@ The report starts with what you need and ends with the proof. You can stop readi
 
 ## Every command, with an example
 
-Most people need only the first three. Every example is one line, so it works in PowerShell too. Replace the names and the code `7KQ2-9XWM-4T8C-P13N` with your own. `<taskId>` is a name such as `TASK-20261223174236`, which `agentshield task list` shows. `agentshield <command> --help` lists all options.
+Most people need only `start`, `finish` and `report`. Every example is one line, so it works in PowerShell too. Replace the names and the code `7KQ2-9XWM-4T8C-P13N` with your own. `<taskId>` is a name such as `TASK-20261223174236`, which `agentshield task list` shows. `agentshield <command> --help` lists all options.
 
 ### For every task
 
@@ -184,6 +186,27 @@ agentshield report --require-accepted --approved 7KQ2-9XWM-4T8C-P13N
 Add `--out ../reports` to save the report as files. [How to read the report](#how-to-read-the-report) explains the result.
 
 ### A quick look while the agent works
+
+**`quick`** looks for a mistake before a commit. It checks the files outside the task and removed or skipped tests, then runs your commands with only the test files that changed or use the changed code. It stops at the first problem, or after 60 seconds.
+
+```bash
+agentshield quick
+```
+
+```text
+Nothing wrong found so far. This is not a verdict.
+Passed:
+- npm run build
+- src/price.test.ts
+No result, because the time was up, the check stopped earlier, or the file cannot be run on its own:
+- src/checkout.test.ts
+Not run: 12 test file(s) without a known link to the change. They can still fail.
+```
+
+- **It never says `ACCEPTED`.** Only `report` gives a verdict. `quick` records nothing, so `finish` and `report` run everything again.
+- **More time:** `agentshield quick --seconds 180`
+- **Exit code:** `0` when nothing wrong was found so far, `2` for a problem, `1` when nothing ran to its end.
+- **Which tests it picks:** it follows the imports in JavaScript, TypeScript and Python files. It can miss a link, for example when a test starts your finished program. Single test files work with Vitest, Jest, Mocha, `node --test` and pytest. Any other command, and one that already names files or folders, runs as it is until its time is up.
 
 **`check`** shows how risky the present changes are and which files are outside the task. It runs no tests and changes nothing.
 

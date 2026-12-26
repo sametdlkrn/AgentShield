@@ -66,9 +66,11 @@ function runCommand(root: string, command: string, output: CommandOutput, env: N
       detached: timeLimit !== undefined && process.platform !== "win32",
       stdio: ["ignore", output === "stderr" ? 2 : output, output === "ignore" ? "ignore" : "inherit"]
     });
-    const timer = timeLimit === undefined ? undefined : setTimeout(() => stopCommand(child), timeLimit);
+    let stopped = false;
+    const timer = timeLimit === undefined ? undefined : setTimeout(() => { stopped = true; stopCommand(child); }, timeLimit);
     child.on("error", () => { clearTimeout(timer); resolve(null); });
-    child.on("close", (code) => { clearTimeout(timer); resolve(code); });
+    // On Windows a stopped command ends with a code of its own, which would look like a failure.
+    child.on("close", (code) => { clearTimeout(timer); resolve(stopped ? null : code); });
   }).finally(forgetGitState);
 }
 
@@ -86,8 +88,8 @@ export async function withFreshPython<T>(env: NodeJS.ProcessEnv, action: (env: N
 }
 
 /** Runs one command and returns its exit code, or null when it did not end by itself within `timeLimit` milliseconds. */
-export function runWithin(root: string, command: string, env: NodeJS.ProcessEnv, timeLimit: number): Promise<number | null> {
-  return runCommand(root, command, "ignore", env, timeLimit);
+export function runWithin(root: string, command: string, env: NodeJS.ProcessEnv, timeLimit: number, output: CommandOutput = "ignore"): Promise<number | null> {
+  return runCommand(root, command, output, env, timeLimit);
 }
 
 /**

@@ -32,3 +32,40 @@ export async function packageScript(root: string, command: string): Promise<stri
 export async function runsTestFiles(root: string, command: string): Promise<boolean> {
   return startsTests(await packageScript(root, command) ?? command);
 }
+
+/** Test runners that take the names of the test files to run. `quiet` keeps a file that their settings leave out from being an error. */
+const FILE_RUNNERS: { runner: RegExp; tests: RegExp; quiet?: string }[] = [
+  { runner: /(^|[\s/\\"'])(vitest|jest)(?![\w-])/i, tests: /\.[cm]?[jt]sx?$/i, quiet: "--passWithNoTests" },
+  { runner: /(^|[\s/\\"'])mocha(?![\w-])|(^|[\s/\\"'])node(\.exe)?"?\s(.*\s)?--test(?![\w-])/i, tests: /\.[cm]?[jt]sx?$/i },
+  { runner: /(^|[\s/\\"'])(pytest|py\.test)(?![\w-])/i, tests: /\.py$/i }
+];
+/** Names come from the project and end up in a shell, so anything a shell could read in another way stays out. */
+const PLAIN_NAME = /^[\w@+][\w@+./-]*$/;
+
+export interface NarrowCommand {
+  /** Whether the command can run this test file. */
+  takes(file: string): boolean;
+  /** The command for only these test files. */
+  forFiles(files: string[]): string;
+}
+
+/** How to run single test files with the user's own command. Undefined when it is not certain that this works. */
+export async function narrowCommand(root: string, command: string): Promise<NarrowCommand | undefined> {
+  const script = await packageScript(root, command);
+  // Added names reach only the last part of a script. A pipe or a redirect may lead them somewhere else.
+  const last = (script ?? command).split("&&").at(-1)!;
+  const known = FILE_RUNNERS.find(({ runner }) => runner.test(last));
+  if (!known || /[|;<>&]/.test(last) || (script !== undefined && /[|;<>&]/.test(command))) {
+    return undefined;
+  }
+  // A command that already names tests or folders would run those as well.
+  for (const word of [...commandWords(last), ...(script === undefined ? [] : commandWords(command))]) {
+    if (isTestFile(word) || (word && (await fs.stat(path.join(root, word)).catch(() => undefined))?.isDirectory())) return undefined;
+  }
+  // Only npm keeps options for itself unless they come after "--".
+  const separator = script !== undefined && /^\s*npm\s/i.test(command) && !/\s--(\s|$)/.test(command) ? " --" : "";
+  return {
+    takes: (file) => known.tests.test(file) && PLAIN_NAME.test(file),
+    forFiles: (files) => [`${command}${separator}`, ...(known.quiet ? [known.quiet] : []), ...files].join(" ")
+  };
+}

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { evaluateClaims, isAccepted, parseClaims, parseEvidence, renderClaims, renderEvidence, runAcceptanceCommands } from "./claims";
+import { evaluateClaims, isAccepted, parseClaims, parseEvidence, renderClaims, renderEvidence, runAcceptanceCommands, runWithin } from "./claims";
 
 // These tests start many processes, which can be very slow on Windows. The limit only ends a test that hangs.
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
@@ -66,4 +66,17 @@ describe("claims", () => {
     expect(parseEvidence(renderEvidence(evidence))).toEqual(evidence);
     expect(parseClaims(renderClaims(claims, evidence), evidence)).toEqual(claims);
   });
+});
+
+it("does not take a stopped command for a failed one, also where stopping gives it an exit code", async () => {
+  const real = process.platform;
+  const command = real === "win32" ? "node -e \"setTimeout(() => {}, 60000)\"" : "trap 'exit 1' TERM; while :; do sleep 0.1; done";
+  const result = runWithin(process.cwd(), command, process.env, 500);
+  // Elsewhere, stopping it the way Windows does ends it with a code too.
+  Object.defineProperty(process, "platform", { value: "win32" });
+  try {
+    expect(await result).toBeNull();
+  } finally {
+    Object.defineProperty(process, "platform", { value: real });
+  }
 });
