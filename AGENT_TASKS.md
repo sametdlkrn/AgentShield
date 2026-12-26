@@ -1490,4 +1490,34 @@ Tasks define what each AI coding agent is allowed to touch.
   - docs/trust.md
   - src/docs.test.ts
 
+### TASK-20261226201449
+- Agent: agent
+- Status: completed
+- Scope: Count the lines of new files before the commit
+- Summary: 
+- Base Commit: a01ca7ad08046013a1496f68b114b9430aa9d943
+- Contract Digest: sha256:8fe2b7ec1a9c6bc08349a07eb4e515f4f20ea7baca6a16cf9b267129fd2860ce
+- Ignored Files Digest: none
+- Packages Digest: sha256:78deacbe6293f0861b20cf8fb8c4e6d90a28f8be853fd8afedff1e254fa52319
+- Behavior Tests:
+  - 1 [command 3]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npx vitest run src/git/hiddenChanges.test.ts src/core/contract.test.ts --bail 1
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: The new file tests pass
+  - [verified] 3: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-26T20:16:19.873Z on sha256:b7cd223faa99d79afec0c9f0cfe9282d0d4a7f4c2011bad2d7d718a6178b62bd: npm run build
+  - 2: exit 0 at 2026-12-26T20:17:31.874Z on sha256:b7cd223faa99d79afec0c9f0cfe9282d0d4a7f4c2011bad2d7d718a6178b62bd: npx vitest run src/git/hiddenChanges.test.ts src/core/contract.test.ts --bail 1
+  - 3: exit 0 at 2026-12-26T20:26:48.863Z on sha256:b7cd223faa99d79afec0c9f0cfe9282d0d4a7f4c2011bad2d7d718a6178b62bd: npm test -- --bail 1
+- Allowed Files:
+  - src/git/gitClient.ts
+  - src/git/hiddenChanges.test.ts
+  - CHANGELOG.md
+
 <!-- AGENTSHIELD_TASKS_END -->

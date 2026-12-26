@@ -8,6 +8,7 @@
 - On Windows, a command that ran out of time could leave a process behind that went on for minutes, for example a test that `npm` was just starting. `quick` and `report` now stop those too, and wait until they are gone.
 - New command `agentshield quick` for a fast look before a commit. It checks the scope and removed or skipped tests, then runs the commands with only the test files that changed or use the changed code, and stops at the first problem or after 60 seconds (`--seconds`). It names every such test file that gave no result, and it never gives a verdict: `finish` and `report` stay the full check.
 - On Windows, AgentShield starts git directly where it only reads. The `git` on the PATH is usually a small program that starts the real one, so each call cost two processes. This shortens `report` and the other checks. Commands that commit, push or fetch still use the `git` on the PATH.
+- `finish`, `check` and `quick` count the lines of new files before they are committed. Before, a new file seemed empty until the commit, so a large one passed `finish`, and `report` then rejected the same work because of its risk.
 
 ## 0.8.1
 

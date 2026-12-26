@@ -172,6 +172,26 @@ async function collectChangesSince(git: GitRunner, ordinary: GitRunner, base: st
 }
 
 /**
+ * Git counts the lines of a file only once it knows the file. Without this, a new file would seem empty until it is
+ * committed, and the same work would then carry more risk than before. It changes the index, so it has to come last.
+ */
+async function countNewFiles(git: GitRunner, topLevel: string, files: ChangedFile[]): Promise<ChangedFile[]> {
+  // A name that ends with a slash is a repository of its own. A file that cannot be read must not stop the whole check.
+  const names = (await Promise.all(files.filter((file) => file.status === "??" && !file.path.endsWith("/"))
+    .map((file) => fs.access(path.join(topLevel, file.path), fs.constants.R_OK).then(() => [file.path], () => [])))).flat();
+  if (!names.length) {
+    return files;
+  }
+  await git(["--literal-pathspecs", "add", "--intent-to-add", "--force", "--pathspec-from-file=-", "--pathspec-file-nul"], names.join("\0"));
+  const counts = await git(["diff", "--no-renames", "--no-ext-diff", "--no-relative", "--ignore-submodules=all", "-z", "--numstat"]);
+  const added = new Map(counts.split("\0").filter(Boolean).map((entry) => {
+    const [additions, , ...file] = entry.split("\t");
+    return [file.join("\t"), Number(additions) || 0] as const;
+  }));
+  return files.map((file) => (file.status === "??" ? { ...file, additions: added.get(file.path) ?? 0 } : file));
+}
+
+/**
  * Collects changes since the base commit, including committed ones. Several bases are measured from their common ancestor.
  * Without a base commit only uncommitted changes are collected.
  * With `target`, work that the branch took in from there is left out.
@@ -187,7 +207,7 @@ export async function getGitChanges(root: string, baseCommit?: string | string[]
     if (!isRepo) {
       return { isGitRepo: false, baseCommit: null, changedFiles: [], diffText: "" };
     }
-    return await withHonestGit(root, async (git, ordinary) => {
+    return await withHonestGit(root, async (git, ordinary, topLevel) => {
       const started = await findCommonBase(git, [baseCommit ?? []].flat());
       const base = started && target ? await moveBase(git, started, target) : started;
       const head = () => git(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).then((value) => value.trim());
@@ -196,7 +216,7 @@ export async function getGitChanges(root: string, baseCommit?: string | string[]
         collectChangesSince(git, ordinary, from),
         withText ? git(["diff", "--no-ext-diff", "--no-relative", from]) : ""
       ]);
-      return { isGitRepo: true, baseCommit: base, changedFiles: toProjectPaths(files, prefix), diffText };
+      return { isGitRepo: true, baseCommit: base, changedFiles: toProjectPaths(await countNewFiles(git, topLevel, files), prefix), diffText };
     });
   } catch (error) {
     if (!isRepo && isOutsideRepository(error)) {

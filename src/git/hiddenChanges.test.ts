@@ -52,6 +52,63 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
+describe("new files", () => {
+  it("have the same number of lines before and after the commit", async () => {
+    await write(".gitattributes", "*.generated -diff\n");
+    git("add", "-A");
+    git("commit", "-qm", "attributes");
+    base = git("rev-parse", "HEAD");
+    await write("src/a.js", "1\n2\n3");
+    await write("src/[id] ü.js", "1\r\n2\r\n");
+    await write("empty.js", "");
+    await write("image.png", "\0\n\n\n");
+    await write("list.generated", "1\n2\n");
+    await write("test.js", "check 0\ncheck 1\n");
+    // Hidden by a rule that no commit has.
+    await write(".git/info/exclude", "secret.js\n");
+    await write("secret.js", "1\n2\n");
+    const lines = async () => Object.fromEntries((await changes()).map((file) => [file.path, file.additions]));
+    const before = await lines();
+    expect(before).toEqual({ "src/a.js": 3, "src/[id] ü.js": 2, "empty.js": 0, "image.png": 0, "list.generated": 0, "test.js": 1, "secret.js": 2 });
+    // The user's own index stays as it was.
+    expect(git("status", "--porcelain")).toContain("?? src/");
+    git("add", "-A", "-f");
+    git("commit", "-qm", "work");
+    expect(await lines()).toEqual(before);
+  });
+
+  it("carry the same risk before and after the commit", async () => {
+    await write("src/big.js", "1;\n".repeat(300));
+    const risk = async () => {
+      const { score, findings } = await checkChanges(root, config);
+      return { score, findings: findings.map((finding) => [finding.message, finding.file]) };
+    };
+    const before = await risk();
+    expect(before.findings).toContainEqual(["Large refactor detected", "src/big.js"]);
+    git("add", "-A");
+    expect(await risk()).toEqual(before);
+  });
+
+  it("are still listed when one of them cannot be read", async () => {
+    await write("locked.js", "1\n");
+    await write("open.js", "1\n");
+    const access = fs.access;
+    vi.spyOn(fs, "access").mockImplementation(async (file, mode) => {
+      if (String(file).endsWith("locked.js")) throw new Error("EACCES");
+      return access(file, mode);
+    });
+    expect((await changes()).map((file) => [file.path, file.additions]).sort()).toEqual([["locked.js", 0], ["open.js", 1]]);
+    vi.mocked(fs.access).mockRestore();
+  });
+
+  it("are listed without lines when they are a repository of their own", async () => {
+    await write("inner/a.js", "1\n");
+    execFileSync("git", ["init", "-q"], { cwd: path.join(root, "inner") });
+    await write("b.js", "1\n");
+    expect((await changes()).map((file) => [file.path, file.additions]).sort()).toEqual([["b.js", 1], ["inner/", 0]]);
+  });
+});
+
 describe("tracked files hidden from git", () => {
   it.each(["--assume-unchanged", "--skip-worktree"])("sees an edit behind %s", async (flag) => {
     git("update-index", flag, "test.js");
