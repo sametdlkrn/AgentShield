@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -68,15 +68,68 @@ describe("claims", () => {
   });
 });
 
-it("does not take a stopped command for a failed one, also where stopping gives it an exit code", async () => {
+describe("stopping a command", () => {
   const real = process.platform;
-  const command = real === "win32" ? "node -e \"setTimeout(() => {}, 60000)\"" : "trap 'exit 1' TERM; while :; do sleep 0.1; done";
-  const result = runWithin(process.cwd(), command, process.env, 500);
-  // Elsewhere, stopping it the way Windows does ends it with a code too.
-  Object.defineProperty(process, "platform", { value: "win32" });
-  try {
-    expect(await result).toBeNull();
-  } finally {
+  const search = process.env.PATH;
+  let folder: string;
+  beforeEach(async () => { folder = await mkdtemp(path.join(os.tmpdir(), "agentshield-stop-")); });
+  afterEach(async () => {
     Object.defineProperty(process, "platform", { value: real });
-  }
+    process.env.PATH = search;
+    await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const wait = (time: number) => new Promise((resolve) => { setTimeout(resolve, time); });
+
+  it("leaves nothing running that the command started, also what starts in that moment", async () => {
+    // Each process starts the next one and stays, so there is always a new one when it is stopped.
+    await writeFile(path.join(folder, "chain.js"), `
+      const depth = Number(process.argv[2]);
+      setInterval(() => require("node:fs").appendFileSync("alive.txt", "x"), 50);
+      if (depth < 60) setTimeout(() => require("node:child_process").spawn(process.execPath, [__filename, String(depth + 1)], { stdio: "ignore" }), 20);
+      setTimeout(() => process.exit(), 30000);
+    `);
+    // A busy computer may need longer before the first one runs at all.
+    for (const limit of [1_500, 6_000, 20_000]) {
+      expect(await runWithin(folder, "node chain.js 0", process.env, limit)).toBeNull();
+      if (existsSync(path.join(folder, "alive.txt"))) break;
+    }
+    const size = async () => (await stat(path.join(folder, "alive.txt"))).size;
+    const before = await size();
+    expect(before).toBeGreaterThan(0);
+    await wait(1_500);
+    expect(await size()).toBe(before);
+  });
+
+  // These follow the steps for Windows with programs that stand in for the ones of Windows.
+  describe.skipIf(real === "win32")("as on Windows", () => {
+    const command = "trap 'exit 1' TERM; echo $$ > pid; while :; do sleep 0.1; done";
+    const program = (name: string, script: string) => writeFile(path.join(folder, name), `#!/bin/sh\ncd "${folder}"\n${script}\n`, { mode: 0o755 });
+    const stop = async () => {
+      const result = runWithin(folder, command, process.env, 500);
+      process.env.PATH = `${folder}${path.delimiter}${search}`;
+      Object.defineProperty(process, "platform", { value: "win32" });
+      return result;
+    };
+
+    it("does not take a stopped command for a failed one, and waits until everything is stopped", async () => {
+      await program("powershell.exe", "printf '%s' \"$4\" > script; kill $(cat pid); sleep 0.3; touch done");
+      await program("taskkill", "touch taskkill-ran");
+      expect(await stop()).toBeNull();
+      expect(existsSync(path.join(folder, "done"))).toBe(true);
+      expect(existsSync(path.join(folder, "taskkill-ran"))).toBe(false);
+      const pid = (await readFile(path.join(folder, "pid"), "utf8")).trim();
+      expect(await readFile(path.join(folder, "script"), "utf8")).toContain(`$_.ProcessId -eq ${pid} }`);
+    });
+
+    it("falls back to taskkill, and then to ending the command alone", async () => {
+      await program("powershell.exe", "exit 1");
+      await program("taskkill", "echo \"$@\" > arguments; kill $2");
+      expect(await stop()).toBeNull();
+      expect(await readFile(path.join(folder, "arguments"), "utf8")).toMatch(/^\/pid \d+ \/T \/F\n$/);
+      Object.defineProperty(process, "platform", { value: real });
+      await rm(path.join(folder, "powershell.exe"));
+      await program("taskkill", "exit 1");
+      expect(await stop()).toBeNull();
+    });
+  });
 });

@@ -46,6 +46,9 @@ function print(result: QuickCheck): void {
     result.problems.forEach((problem) => console.log(`- ${problem}`));
   } else if (result.outcome === "clear") {
     console.log(pc.bold("Nothing wrong found so far. This is not a verdict."));
+    if (result.testsLeft.length && !result.testsPassed.length) {
+      console.log(pc.yellow("No test of the changed code ran to its end. For more time, add for example --seconds 180."));
+    }
   } else {
     console.log(pc.yellow(`Nothing is known yet. ${result.reason}`));
   }
