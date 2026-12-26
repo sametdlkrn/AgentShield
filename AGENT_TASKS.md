@@ -1325,4 +1325,36 @@ Tasks define what each AI coding agent is allowed to touch.
   - README.md
   - CHANGELOG.md
 
+### TASK-20261226172804
+- Agent: agent
+- Status: completed
+- Scope: Stop everything a command started on Windows
+- Summary: 
+- Base Commit: e383b27e2188442f3228d9f9c6637287104c0341
+- Contract Digest: sha256:d23d8ddf98077895f2c3530702717f5d6a09d88c0ef49f3433464fa724a83cf8
+- Ignored Files Digest: none
+- Packages Digest: sha256:0d2e91583351498483ce4c988e6616908a5dcfc54637928df972f95f8a0da091
+- Behavior Tests:
+  - 1 [command 3]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npx vitest run src/core/claims.test.ts src/cli/quick.test.ts --bail 1
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: The stop tests pass
+  - [verified] 3: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-26T17:46:18.671Z on sha256:cce6a662e94e2497ec1fe4857de91fb6492b95fe0c84609f4651700715ad9699: npm run build
+  - 2: exit 0 at 2026-12-26T17:47:29.732Z on sha256:cce6a662e94e2497ec1fe4857de91fb6492b95fe0c84609f4651700715ad9699: npx vitest run src/core/claims.test.ts src/cli/quick.test.ts --bail 1
+  - 3: exit 0 at 2026-12-26T18:03:37.128Z on sha256:cce6a662e94e2497ec1fe4857de91fb6492b95fe0c84609f4651700715ad9699: npm test -- --bail 1
+- Allowed Files:
+  - src/core/claims.ts
+  - src/core/claims.test.ts
+  - src/cli/quick.ts
+  - src/cli/quick.test.ts
+  - CHANGELOG.md
+
 <!-- AGENTSHIELD_TASKS_END -->

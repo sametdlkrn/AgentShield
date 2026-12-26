@@ -40,6 +40,17 @@ async function cli(...args: string[]): Promise<{ output: string; exitCode: numbe
   }
 }
 
+/**
+ * Commands that match are stopped at once, as if their time was up. How long the real thing takes depends on how busy
+ * the computer is, so the tests of what happens afterwards must not wait for it.
+ */
+function stopAtOnce(slow: RegExp): void {
+  vi.doMock("../core/claims", async (original) => {
+    const claims = await original<typeof import("../core/claims")>();
+    return { ...claims, runWithin: ((...args) => (slow.test(args[1]) ? Promise.resolve(null) : claims.runWithin(...args))) as typeof claims.runWithin };
+  });
+}
+
 const testOf = (file: string, check: string) => `const test = require("node:test");\ntest("${file}", () => { if (!(${check})) throw new Error("wrong"); });\n`;
 const create = (...accept: string[]) => cli("task", "create", "--agent", "a", "--scope", "Change a", "--files", "src/**", "--preserve", "still works",
   ...(accept.length ? accept : ["node build.js", "node --test"]).flatMap((command) => ["--accept", command]));
@@ -55,7 +66,10 @@ beforeEach(async () => {
   git("add", "-A");
   git("commit", "-qm", "first");
 });
-afterEach(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+afterEach(async () => {
+  vi.doUnmock("../core/claims");
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
 
 describe("quick", () => {
   it("runs only the tests that use the change, and gives no verdict", async () => {
@@ -67,6 +81,7 @@ describe("quick", () => {
     expect(exitCode).toBe(0);
     expect(output).toContain("Nothing wrong found so far. This is not a verdict.");
     expect(output).toContain("Passed:\n- node build.js\n- src/a.test.js");
+    expect(output).not.toContain("ran to its end");
     expect(output).toContain("No test is known to use this changed code:\n- src/lonely.js");
     expect(output).toContain("Not run: 1 test file(s) without a known link");
     expect(output).not.toMatch(/No result|accepted\b(?! --approved)/i);
@@ -97,9 +112,10 @@ describe("quick", () => {
   });
 
   it("names a command that was stopped, and still runs the tests after it", async () => {
+    stopAtOnce(/slow/);
     await create("node slow.js", "node --test");
     await write("src/a.js", "module.exports = 2;\n");
-    const { output, exitCode } = await cli("quick", "--seconds", "20");
+    const { output, exitCode } = await cli("quick", "--seconds", "600");
     expect(exitCode).toBe(0);
     expect(output).toContain("Passed:\n- src/a.test.js\nNo result");
     expect(output).toContain("- node slow.js");
@@ -114,11 +130,21 @@ describe("quick", () => {
     expect(output).toContain("- node slow.js\n- src/a.test.js");
   });
 
+  it("says so when only other commands ran to their end", async () => {
+    stopAtOnce(/slow/);
+    await create("node build.js", "node slow.js");
+    await write("src/a.js", "module.exports = 2;\n");
+    const { output, exitCode } = await cli("quick", "--seconds", "600");
+    expect(exitCode).toBe(0);
+    expect(output).toContain("This is not a verdict.\nNo test of the changed code ran to its end. For more time, add for example --seconds 180.\nPassed:\n- node build.js\n");
+  });
+
   it("goes on with one test at a time after a slow one", async () => {
+    stopAtOnce(/new\.test/);
     await create("node --test");
     await write("src/a.js", "module.exports = 2;\n");
     await write("src/new.test.js", "require('node:test')('slow', () => new Promise((done) => setTimeout(done, 60000)));\n");
-    const { output, exitCode } = await cli("quick", "--seconds", "20");
+    const { output, exitCode } = await cli("quick", "--seconds", "600");
     expect(exitCode).toBe(0);
     expect(output).toContain("Passed:\n- src/a.test.js\nNo result");
     expect(output).toContain("- src/new.test.js");

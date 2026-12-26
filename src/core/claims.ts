@@ -38,11 +38,44 @@ export function evaluateClaims(claims: string[], evidence: CommandEvidence[]): T
 
 type CommandOutput = "inherit" | "stderr" | "ignore";
 
+/**
+ * Stops a process and everything below it. It looks again after each round: a process that starts between looking and
+ * stopping is missed by "taskkill /T", and then runs on alone. Only what was seen is stopped, so a newer process keeps
+ * a known parent. A process id can be used again, so the start times have to fit too.
+ */
+const stopTreeScript = (pid: number): string => [
+  "$ErrorActionPreference = 'Stop'",
+  "$seen = @{}",
+  "for ($round = 0; $round -lt 50; $round++) {",
+  "  $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate | Sort-Object CreationDate)",
+  `  if ($round -eq 0) { $all | Where-Object { $_.ProcessId -eq ${pid} } | ForEach-Object { $seen[[int]$_.ProcessId] = $_.CreationDate } }`,
+  "  $live = @(foreach ($item in $all) {",
+  "    $id = [int]$item.ProcessId; $parent = [int]$item.ParentProcessId",
+  "    if ($seen.ContainsKey($id) -and $seen[$id] -ne $item.CreationDate) { $seen.Remove($id) }",
+  "    if (-not $seen.ContainsKey($id) -and $seen.ContainsKey($parent) -and $item.CreationDate -ge $seen[$parent]) { $seen[$id] = $item.CreationDate }",
+  "    if ($seen.ContainsKey($id)) { $id }",
+  "  })",
+  "  if ($live.Count -eq 0) { exit 0 }",
+  "  Stop-Process -Id $live -Force -ErrorAction SilentlyContinue",
+  "  Start-Sleep -Milliseconds 50",
+  "}",
+  "exit 1"
+].join("\n");
+
+function succeeds(program: string, args: string[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    spawn(program, args, { stdio: "ignore", windowsHide: true, timeout: 30_000 })
+      .on("error", () => resolve(false))
+      .on("close", (code) => resolve(code === 0));
+  });
+}
+
 /** Ends a command together with everything it started. */
-function stopCommand(child: ChildProcess): void {
+async function stopCommand(child: ChildProcess): Promise<void> {
   if (child.pid === undefined) return;
   if (process.platform === "win32") {
-    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => child.kill());
+    if (await succeeds("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", stopTreeScript(child.pid)])) return;
+    if (!await succeeds("taskkill", ["/pid", String(child.pid), "/T", "/F"])) child.kill();
     return;
   }
   try {
@@ -66,11 +99,12 @@ function runCommand(root: string, command: string, output: CommandOutput, env: N
       detached: timeLimit !== undefined && process.platform !== "win32",
       stdio: ["ignore", output === "stderr" ? 2 : output, output === "ignore" ? "ignore" : "inherit"]
     });
-    let stopped = false;
-    const timer = timeLimit === undefined ? undefined : setTimeout(() => { stopped = true; stopCommand(child); }, timeLimit);
+    let stopping: Promise<void> | undefined;
+    const timer = timeLimit === undefined ? undefined : setTimeout(() => { stopping = stopCommand(child); }, timeLimit);
     child.on("error", () => { clearTimeout(timer); resolve(null); });
     // On Windows a stopped command ends with a code of its own, which would look like a failure.
-    child.on("close", (code) => { clearTimeout(timer); resolve(stopped ? null : code); });
+    // What the command started can outlive it for a moment, so this waits until all of it is gone.
+    child.on("close", (code) => { clearTimeout(timer); resolve(stopping ? stopping.then(() => null) : code); });
   }).finally(forgetGitState);
 }
 
