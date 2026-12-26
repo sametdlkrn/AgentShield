@@ -34,6 +34,8 @@ export interface CommandRegression extends RegressionResult {
   runsNoTests?: boolean;
   /** Every test file that the command runs was added during the task. */
   runsOnlyNewTests?: boolean;
+  /** The task record holds a passed run on the same code. An agent can write that, so it only adds to the explanation. */
+  recordedAsPassed?: boolean;
 }
 
 export interface BehaviorRegression extends RegressionResult {
@@ -566,10 +568,14 @@ class Inspection {
 const NAME_TEST_FILE = "create the task again with --replaces <approval code> and name each changed test file itself in --files";
 
 /** What the user has to decide about a command whose result says nothing about the change. */
-export function commandDecision({ command, status, failedBefore, ignoresFailures, runsNoTests, runsOnlyNewTests }: CommandRegression): string | undefined {
+export function commandDecision({ command, status, failedBefore, ignoresFailures, runsNoTests, runsOnlyNewTests, recordedAsPassed }: CommandRegression): string | undefined {
   if ((runsNoTests || runsOnlyNewTests) && status !== "passed") {
     return "No acceptance command runs the tests this project already has, so nothing shows that they still pass. "
       + "Create the task again with --replaces <approval code> and add the test command to --accept, for example npm test.";
+  }
+  if (failedBefore && recordedAsPassed) {
+    return `"${command}" fails here, also with the code from before this task, although the task record says that it passed on the finished code. `
+      + "So look at this place first, not at the change: compare the two results under \"Worth a look\". The work cannot be accepted until the command passes here.";
   }
   if (failedBefore) {
     return `"${command}" failed before this task started too. If making it pass was the goal, the work is not finished. `

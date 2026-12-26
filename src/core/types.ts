@@ -119,6 +119,8 @@ export interface AgentTask {
   /** Completion claims and command results. Absent until `task complete` has run. */
   claims?: TaskClaim[];
   evidence?: CommandEvidence[];
+  /** Where the commands behind `evidence` ran. Only for information: the contract digest does not cover it. */
+  evidencePlace?: string;
   reasons?: StatedReason[];
 }
 

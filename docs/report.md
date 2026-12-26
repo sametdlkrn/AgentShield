@@ -56,6 +56,15 @@ A Python package can also be used without being listed anywhere, because it happ
 | Installed packages, such as `node_modules` | [Compared](task-contracts.md#installed-packages) with the start of the task | Installed again from the lockfile, not compared |
 | AgentShield itself | An agent under your account could change it | The version is set on the default branch |
 
+When a command passed as the task was finished and does not pass in this report, "Worth a look" shows both results, with time, place, system and Node.js version:
+
+```text
+"npm test" gave two different results. Recorded in the task: passed at 2026-01-31 09:05 UTC locally (Windows, Node.js 24.1.0).
+In this report: failed (exit code 1) at 2026-01-31 09:20 UTC on GitHub (Linux, Node.js 22.24.0). The code is the same, so something else differs. [...]
+```
+
+It also says when the code was not the same both times, for example after a merge. A command that failed before and passes now on the same code is shown too, because such a test is not reliable. Only the new result counts: an agent can write the recorded one, so it never changes the verdict. This needs `--approved`, because otherwise nothing is run again. In JSON it is `answers.commandRuns[].earlier`. The place is stored in `AGENT_TASKS.md`, without the name of your computer or user.
+
 ### Existing behavior
 
 An agent can break a feature and edit its test so that everything still passes. With `--approved`, `report` therefore also uses the tests as they were when the task started:

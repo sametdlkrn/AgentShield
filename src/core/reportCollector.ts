@@ -19,6 +19,7 @@ import { isContractEdited, listTasks } from "./tasks";
 import { findTestChecks, testCheckReport } from "./testChecks";
 import { testedChangeChecks, untestedReason } from "./testedChanges";
 import { DEFAULT_MINUTES, findUnnoticedChanges } from "./unnoticedChanges";
+import { currentPlace, describeDifference, findEarlierResult } from "./resultDifference";
 import { isCheckPassing, isRiskAllowed, levelFromScore, scoreChangedFiles } from "./risk";
 import { findUntestedLines } from "./untestedLines";
 import { AgentShieldConfig, AgentTask, ChangedFile, CheckResult, CommandEvidence, TaskClaim } from "./types";
@@ -242,14 +243,17 @@ async function dependencyItems(root: string, task: AgentTask, change: MeasuredCh
   });
 }
 
-function commandRuns(task: AgentTask, delivered: DeliveredCode): CommandRun[] {
+/** `recorded` is the task as the record holds it, when `task` holds results of new runs. */
+function commandRuns(task: AgentTask, delivered: DeliveredCode, recorded?: AgentTask): CommandRun[] {
   return task.acceptanceCommands.map((command) => {
     const run = latestRun(task, command);
+    const earlier = recorded && findEarlierResult(latestRun(recorded, command), run, recorded.evidencePlace);
     return {
       command,
       exitCode: run?.exitCode ?? null,
       ranAt: run?.ranAt ?? null,
-      onDeliveredCode: Boolean(run && !mismatch(run, delivered))
+      onDeliveredCode: Boolean(run && !mismatch(run, delivered)),
+      ...(earlier ? { earlier } : {})
     };
   });
 }
@@ -363,6 +367,15 @@ export async function createReport(
   const allowedDependencyFiles = change
     ? await filesOfAllowedDependencies(root, change.baseCommit, change.files, [task])
     : new Set<string>();
+  const runs = commandRuns(task, delivered, run ? recorded : undefined);
+  const differences = runs.flatMap(({ command, earlier }) => {
+    const now = latestRun(task, command);
+    return now && earlier ? describeDifference(now, earlier, currentPlace()) : [];
+  });
+  const passedBefore = (command: string) => runs.some((item) => item.command === command && item.earlier?.sameCode && item.earlier.exitCode === 0);
+  for (const result of regression.originalTests) {
+    result.recordedAsPassed = passedBefore(result.command);
+  }
   const look = whereToLook(change?.files ?? []);
   const failure = (command: string): string => {
     const resting = [
@@ -370,7 +383,10 @@ export async function createReport(
       ...(task.claims ?? []).filter((claim) => claim.command === command).map((claim) => `the claim "${claim.text}"`)
     ];
     return `"${command}" fails on the finished code (exit code ${latestRun(task, command)?.exitCode ?? "none"}). Its output names what failed.${look}`
-      + (resting.length ? ` This depends on it: ${resting.join(", ")}.` : "") + " Send the work back, or undo it.";
+      + (resting.length ? ` This depends on it: ${resting.join(", ")}.` : "")
+      + (passedBefore(command)
+        ? " The task record says that it passed on the same code before. Compare the two results under \"Worth a look\" before you send the work back or undo it."
+        : " Send the work back, or undo it.");
   };
   // One cause gets one decision, wherever the command is used: a condition, a claim or a behavior.
   const explained = (command: string | undefined, evidence: ReportEvidence): ReportEvidence => {
@@ -404,7 +420,7 @@ export async function createReport(
     }),
     claims: task.claims?.map((claim) => ({ text: claim.text, evidence: explained(claim.command, claimEvidence(task, claim, delivered)) })),
     acceptance: task.acceptanceCommands.map((text) => ({ text, evidence: explained(text, commandEvidence(task, text, delivered)) })),
-    commandRuns: commandRuns(task, delivered),
+    commandRuns: runs,
     untestedLines,
     unnoticedChanges,
     alsoNotCovered: [...tested.notCovered, ...(packages?.notCovered ?? []), ...imports.notCovered],
@@ -412,6 +428,7 @@ export async function createReport(
       ...[packages?.check, imports.check].flatMap((check) => check ?? []), ...regressionChecks(regression, look), ...testChecks, ...tested.checks, ...combined
     ],
     extraDecisions: [
+      ...differences,
       ...regressionDecisions(regression),
       ...[...allowedDependencyFiles].filter(isLockfile).map((file) =>
         `Look at the change in ${file} yourself. You allowed the dependency, but AgentShield does not read lockfiles.`)

@@ -2,6 +2,7 @@ import { AgentTask, ChangedFile, StatedReason } from "./types";
 import { matchesAnyPath, matchesPath } from "./pathMatcher";
 import { ownFiles } from "./ownFiles";
 import { isTestRelated } from "./testFiles";
+import type { EarlierResult } from "./resultDifference";
 import type { UnnoticedChanges } from "./unnoticedChanges";
 import type { UntestedLines } from "./untestedLines";
 
@@ -87,6 +88,8 @@ export interface CommandRun {
   ranAt: string | null;
   /** True only when the files on disk now are the files the command ran on. */
   onDeliveredCode: boolean;
+  /** The result in the task record, when this report got another one. It does not count. */
+  earlier?: EarlierResult;
 }
 
 export interface ScopeException {
