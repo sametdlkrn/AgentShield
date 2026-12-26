@@ -16,7 +16,7 @@ It works in three steps:
 2. **The agent works** as usual. AgentShield works with any coding agent, because it looks at the files in git and not at the agent.
 3. **After the work**, AgentShield compares the result with what you wrote down, runs your commands itself, and gives one verdict: `ACCEPTED`, `REJECTED` or `INSUFFICIENT EVIDENCE`, with the reasons.
 
-**Contents:** [Install](#install) · [Try it](#try-it-in-a-few-minutes) · [Use it in your project](#use-it-in-your-project) · [Read the report](#how-to-read-the-report) · [Commands](#every-command-with-an-example) · [Can you trust it?](#can-you-trust-it) · [Problems](#if-something-goes-wrong) · [Reference](#reference)
+**Contents:** [Install](#install) · [Use it](#use-it-in-your-project) · [Try it safely](#try-it-in-a-few-minutes) · [Commands](#the-commands-behind-it) · [Can you trust it?](#can-you-trust-it) · [Problems](#if-something-goes-wrong) · [Read more](#read-more)
 
 ## Install
 
@@ -28,6 +28,59 @@ agentshield --version
 ```
 
 The second command shows the version number when the installation worked. The package is called `agentshield-contract`, the command `agentshield`. The npm packages `agentshield` and `agentshield-cli` belong to other projects. To update, run the first command again. To remove it, run `npm uninstall -g agentshield-contract`.
+
+## Use it in your project
+
+Go to your project in a terminal and enter one command:
+
+```bash
+agentshield
+```
+
+It shows where your task stands and offers the steps that fit. Press Enter for the usual next one. You need the same command each time:
+
+| When | What `agentshield` does |
+| --- | --- |
+| **Before the agent starts** | Asks five short questions, each with an example: what the agent should do, which files it may change, which commands must pass, what must keep working, and the name of the new branch. Then it shows an **approval code** and a text you can give to your agent. |
+| **While the agent works** | Shows which files changed, and warns when one is outside the task. |
+| **Before a commit** | Looks for a mistake in about a minute. This is a quick look, not a verdict. |
+| **When the agent says it is done** | Runs all your commands. Only when they pass and no other file changed does it ask to commit and push. |
+| **Before you merge** | Asks for your approval code, runs the full check and gives the verdict. This can take many minutes, because your tests run several times. |
+
+After an agent has changed two files, it looks like this:
+
+```text
+Branch: task/add-a-discount
+Task: Add a discount
+Changed: src/price.js, test/discount.test.js
+
+  1. Look for a mistake, in about a minute (no verdict)
+  2. The agent says it is done: run every command, then commit
+  3. Show the text for the agent
+  4. Set up more protection: stop agents while they work, check pull requests on GitHub
+  5. Show every command
+Number, Enter for 1, or q to stop:
+```
+
+**Keep the approval code where the agent cannot change it**, for example in a note on your phone. It is not shown again. It shows later that nobody changed the task in the meantime.
+
+### Good to know when you describe a task
+
+- **Files:** name only what the agent needs, for example `src/login/**`. Any other change stops the task at the end.
+- **Existing tests:** do not name an existing test file unless it has to change. AgentShield then judges by its new version.
+- **New behavior needs a test.** Name the place where the new test file goes. Without a test, the verdict cannot be `ACCEPTED`.
+- **Only tidying up**, where nothing should change? Say so when you start: `agentshield start --allow-untested "src/list.ts: only tidied up"`.
+- **Your own unfinished changes:** commit or move them first, because they would count as the agent's work.
+
+### The three verdicts
+
+| Verdict | What it means | What to do |
+| --- | --- | --- |
+| `ACCEPTED` | Every check passed, and a test notices every change in the code, except where you allowed it without one. | Read the change and decide whether to merge it. |
+| `REJECTED` | At least one check failed. | The report names the file and the reason. Send the work back or undo it. |
+| `INSUFFICIENT EVIDENCE` | Nothing failed, but something was not shown, for example because no test covers it. | The report lists what is missing. Often one more test is enough. |
+
+The report starts with what to do now and with short answers: Yes, No or Not known. Yes is always the good answer. The proof follows below. [More about the report](docs/report.md)
 
 ## Try it in a few minutes
 
@@ -59,7 +112,7 @@ git add .
 git commit -m "First version"
 ```
 
-**2. Start a task.** Enter this as one line:
+**2. Start a task.** `agentshield` alone would ask you for each part. Here everything is given at once, so enter this as one line:
 
 ```bash
 agentshield start feature/rounding --scope "Round the total" --files "*.js" --preserve "Totals stay correct" --accept "node --test" --behavior-command "1: 1"
@@ -102,192 +155,20 @@ Do not merge this work yet. 2 of 14 checks failed.
 
 The agent's claim was true: all tests passed. The work was still wrong. AgentShield noticed because it also ran the original test.
 
-## Use it in your project
+## The commands behind it
 
-You run AgentShield yourself, in any git repository with at least one commit. **You can remember just one command:** `agentshield`. It shows where your task stands and guides you to the next step. Behind it are these commands, which you can also use directly:
+You can use every step directly, for example in a script. [Every command, with an example](docs/commands.md)
 
-**Before the agent starts**, run `agentshield start`. It asks you for each part of the task, creates a branch, and shows an approval code. Keep the code where the agent cannot change it, for example in a note on your phone.
-
-**While the agent works**, AgentShield can stop Claude Code and Codex at a file outside the task, also when they openly write to it from the terminal. Switch this on once for your computer with `agentshield guard on`; see [guard](#a-quick-look-while-the-agent-works).
-
-**Before a commit**, `agentshield quick` looks for a mistake in about a minute. It is not a verdict; see [quick](#a-quick-look-while-the-agent-works).
-
-**When the agent says it is done**, run `agentshield finish`. It checks which files changed and runs your commands. Only when all of that passes does it ask to commit and push. Add `--no-push` to keep the work on your computer.
-
-**For the verdict**, run `agentshield report --require-accepted --approved <code>`.
-
-| Verdict | What to do |
+| Command | What it does |
 | --- | --- |
-| `ACCEPTED` | The contract checks passed, and a test notices every change in the code, except where you allowed it without one. Read the change and decide whether to merge it. |
-| `REJECTED` | At least one check failed. The report says which one. Send the work back or undo it. |
-| `INSUFFICIENT EVIDENCE` | Nothing failed, but something was not shown. The report lists what is missing. |
-
-Good to know when you describe the task:
-
-- Name only the files the agent needs, for example `src/login/**`. Anything else it changes stops `finish`.
-- Do not name an existing test file unless it has to change. AgentShield then judges by its new version.
-- Every behavior needs a command or test that covers it. Without one, the report cannot accept the task.
-- New behavior needs a test too. Is the task only tidying up, where nothing should change? Then say so with `--allow-untested "src/list.ts: only tidied up"`.
-- Commit or move your own unfinished changes first. `start` stops otherwise, because they would count as the agent's work.
-
-### Options of start and finish
-
-You can give every part in the command, as in the example above. `start` asks only for what is missing and never fills in a part by itself. If the repository has the [GitHub checks](#github-checks), it shows the complete line for `AGENTSHIELD_APPROVALS` instead of the code alone.
-
-- `--from <branch>` for `start` and `--into <branch>` for `finish` name a branch other than the default one. The pushed version of that branch is used. A branch that was never pushed is taken from your computer.
-- `start` runs the commands once on the starting code and names those that already fail. Repair such tests first, unless making them pass is the task. `start --no-try` leaves this out.
-- `finish -m <message>` sets the commit message. Otherwise it is the scope.
-- `finish --yes` commits and pushes without asking.
-- If you answer no or the push fails, run `finish` again. The tests are not repeated while the code is the same.
-
-## How to read the report
-
-The report starts with what you need and ends with the proof. You can stop reading as soon as you know enough.
-
-| Part | What it tells you |
-| --- | --- |
-| **Verdict** | Whether the work passed, and in one sentence what that means for you. |
-| **What to do now** | The steps for you, in order. |
-| **Short answers** | Yes, No or Not known, for questions such as "Did the agent change only files you allowed?" Yes is always the good answer. |
-| **Worth a look** | Points that do not change the verdict, such as a test that was edited. |
-| **What this verdict does not tell you** | Things AgentShield did not or cannot check. After `ACCEPTED` this comes first. |
-| **Details** | Every command, changed file and check behind the answers. |
-
-"Not known" does not mean that something is wrong. It means that nothing shows that it is right, for example because no test covers it.
-
-## Every command, with an example
-
-Most people need only `agentshield`, which leads to `start`, `finish` and `report`. Every example is one line, so it works in PowerShell too. Replace the names and the code `7KQ2-9XWM-4T8C-P13N` with your own. `<taskId>` is a name such as `TASK-20261223174236`, which `agentshield task list` shows. `agentshield <command> --help` lists all options.
-
-### For every task
-
-**`start`** writes down the task before the agent begins, creates a branch, and shows your approval code. Without options it asks you for each part.
-
-```bash
-agentshield start feature/login --scope "Add a login form" --files "src/login/**" --preserve "Logout still works" --accept "npm test" --behavior-command "1: 1"
-```
-
-This means: the agent may change only `src/login`, logging out must still work, and `npm test` must pass and shows both.
-
-**`finish`** is for when the agent says it is done. It checks which files changed, runs your commands, and asks before it commits and pushes.
-
-```bash
-agentshield finish --claim "1: All tests pass"
-```
-
-The claim is what the agent says. The `1` names your first command as the one that shows it. If the agent changed a file you did not allow, `finish` stops with `Not finished. Nothing was committed.` and names the file. It also stops when nothing changed since the task started, and when a Vitest, Jest, Playwright or Mocha command names a test file that does not exist, because a passing command would then show nothing about the work.
-
-**`report`** gives the verdict. It runs your commands again and also uses the tests from before the task.
-
-```bash
-agentshield report --require-accepted --approved 7KQ2-9XWM-4T8C-P13N
-```
-
-Add `--out ../reports` to save the report as files. [How to read the report](#how-to-read-the-report) explains the result.
-
-### A quick look while the agent works
-
-**`quick`** looks for a mistake before a commit. It checks the files outside the task and removed or skipped tests, then runs your commands with only the test files that changed or use the changed code. It stops at the first problem, or after 60 seconds.
-
-```bash
-agentshield quick
-```
-
-```text
-Nothing wrong found so far. This is not a verdict.
-Passed:
-- npm run build
-- src/price.test.ts
-No result, because the time was up, the check stopped earlier, or the file cannot be run on its own:
-- src/checkout.test.ts
-Not run: 12 test file(s) without a known link to the change. They can still fail.
-```
-
-- **It never says `ACCEPTED`.** Only `report` gives a verdict. `quick` records nothing, so `finish` and `report` run everything again.
-- **More time:** `agentshield quick --seconds 180`
-- **Exit code:** `0` when nothing wrong was found so far, `2` for a problem, `1` when nothing ran to its end.
-- **Which tests it picks:** it follows the imports in JavaScript, TypeScript and Python files. It can miss a link, for example when a test starts your finished program. Single test files work with Vitest, Jest, Mocha, `node --test` and pytest. Any other command, and one that already names files or folders, runs as it is until its time is up.
-
-**`check`** shows how risky the present changes are and which files are outside the task. It runs no tests and changes nothing.
-
-```bash
-agentshield check
-```
-
-```text
-MEDIUM RISK (30/100)
-1 changed file(s) that the task does not allow.
-- File that the task does not allow: notes.txt
-```
-
-**`explain`** shows only the reasons for that risk and what you can do: `agentshield explain`
-
-**`protected`** lists only changes in protected files, such as `.env`: `agentshield protected`
-
-**`revert-unrelated`** takes back edits to files outside the task. It lists the files and waits until you type `yes`. Edits that are not committed are lost for good. New files stay.
-
-```bash
-agentshield revert-unrelated
-```
-
-**`guard`** stops Claude Code and Codex when they edit a file that the task does not allow. The agent is told why, and that it should ask you. `guard on` adds a few entries to your settings of each agent it finds, in `~/.claude/settings.json` and `~/.codex/hooks.json`. They work in every project, and do nothing where no task is active.
-
-```bash
-agentshield guard on
-```
-
-- **Codex** stops nothing until you trust the three AgentShield hooks. In the desktop app, open Settings > Hooks; entering `/hooks` in the chat does nothing there. In the terminal, start `codex` and enter `/hooks`. If the app shows no hooks, do it in the terminal and then start the app again. After an update that changes the entries, Codex asks again.
-- **Test it once:** let the agent run any terminal command, for example `git status`, then run `agentshield guard`.
-- **From the terminal**, two things happen:
-  - A command that openly names a file outside the task as its target is stopped before it runs. AgentShield knows `>`, `>>`, `tee`, `sed -i`, `perl -i`, `cp`, `mv`, `rm` and `touch`, and in PowerShell `>`, `Set-Content`, `Add-Content`, `Out-File`, `Copy-Item`, `Move-Item`, `Remove-Item`, `New-Item` and their short names.
-  - What a script, `npm run` or another program writes cannot be seen in the command, and neither can a name such as `$FILE` or `*.js`. So after every command, AgentShield compares the files with the task and tells the agent at once what does not fit. The change has already happened then. Each change is told once.
-- While a task is active, this comparison makes every terminal command take a little longer, more so in a large project and on Windows. A command that goes on in the background is compared after the next one, or at the end of the turn.
-- To widen the task you still need a new task. There is no quick permission for a single file, so that more room is always your decision.
-- When the agent wants to end its turn, it is told once which changed files and added packages the task does not allow. Your commands are not run at that point.
-- It works only for agents that run on your computer. A cloud session, for example one that Claude Code runs on the web, is not stopped, even when its files are copied to your folder afterwards.
-- An agent can ignore the message or switch the guard off, so the verdict still comes from `report`.
-- `agentshield guard` shows when each agent last asked about an edit or a command, and when files were last compared after one. Until then it says that nothing shows that it works. `agentshield guard off` removes the entries. `--agent claude` or `--agent codex` names only one of them.
-
-### Several branches, and undoing work
-
-**`combine`** answers: do these finished branches still work when they are merged together? It tries this in a temporary copy.
-
-```bash
-agentshield combine feature/login feature/tax --into origin/main --approved <code of the first task> --approved <code of the second task>
-```
-
-**`premerge`** asks the same for one branch and each other open branch, and finds those by itself. `approvals.txt` holds one line per branch: its name, a space, and its approval code.
-
-```bash
-agentshield premerge feature/login --into origin/main --approvals approvals.txt
-```
-
-**`undo-plan`** answers: can I take back this one task without breaking the others? It only tries it in a copy. When it works, you get the commands to run yourself.
-
-```bash
-agentshield undo-plan <taskId> --from origin/main
-```
-
-### The single steps behind start and finish
-
-You need these only to change a task or to work without `start` and `finish`.
-
-| Command | What it does | Example |
-| --- | --- | --- |
-| `task list` | Shows all tasks, their limits and their names | `agentshield task list` |
-| `task create` | Records a task without creating a branch. With `--replaces` it changes a task, for example to allow one more file | See [Task contracts](docs/task-contracts.md#task-contracts) |
-| `task complete` | Runs the commands of a task and closes it, without a commit | `agentshield task complete <taskId> --claim "1: All tests pass"` |
-| `task resolve` | Settles a merge conflict in `AGENT_TASKS.md` by keeping the tasks of both branches | `agentshield task resolve` |
-
-### Setup and project notes
-
-| Command | What it does | Example |
-| --- | --- | --- |
-| `init` | Creates the settings file, a task file and a project summary. You need it only to change the defaults | `agentshield init` |
-| `github` | Writes the workflows that check every pull request, and shows the settings to make on GitHub. Run it again after an update | See [GitHub checks](#github-checks) |
-| `doctor` | Shows whether git, the settings and the files are in place | `agentshield doctor` |
-| `scan`, `update-context` | Both write a fresh project summary for agents to `AGENT_CONTEXT.md` | `agentshield scan` |
-| `analyze --ai` | An older, simpler risk check in Python. Despite its name, it uses fixed rules and no AI model | `agentshield analyze --ai` |
+| `agentshield start` | Records the task, creates a branch and shows the approval code |
+| `agentshield quick` | Looks for a mistake with only the tests that belong to the change. Never a verdict |
+| `agentshield finish` | Checks the files, runs all commands, then asks before it commits and pushes |
+| `agentshield report --require-accepted --approved <code>` | Gives the verdict |
+| `agentshield check` | Shows the risk of the present changes and the files outside the task. Runs no tests |
+| `agentshield guard on` | Stops Claude Code and Codex when they edit a file outside the task. [What it can and cannot stop](docs/commands.md#a-quick-look-while-the-agent-works) |
+| `agentshield github` | Sets up the same checks for every pull request. [GitHub checks](docs/github-checks.md) |
+| `agentshield combine`, `premerge`, `undo-plan` | Try whether several branches work together, or whether one task can be undone. [Several branches](docs/several-branches.md) |
 
 ## Can you trust it?
 
@@ -312,36 +193,23 @@ You need these only to change a task or to work without `start` and `finish`.
 | What you see | What to do |
 | --- | --- |
 | npm stops with `EEXIST` | Another package already provides the `agentshield` command. For AgentShield 0.2.0 or older, run `npm uninstall -g agentshield` and install again. |
-| `Commit, move or remove these files first` | You have unsaved work in git. Commit it, then run `start` again. |
-| `Outside the task` | The agent changed a file you did not allow. Undo that change, or [widen the task](docs/task-contracts.md#task-contracts) with `--replaces`. |
+| `This folder is not a git repository` | Go to the folder of your project. If it does not use git yet, enter the commands that AgentShield shows. |
+| `Commit, move or remove these files first` | You have unsaved work in git. Commit it, then run `agentshield` again. |
+| `The task does not allow` or `Outside the task` | The agent changed a file you did not allow. Undo that change, or [widen the task](docs/task-contracts.md#task-contracts) with `--replaces`. |
+| The approval code is lost | It cannot be shown again. The report still lists what was recorded, but cannot say `ACCEPTED`. |
+| The report takes too long | [How to make it faster](docs/report.md#changes-that-no-test-notices), for example by stopping at the first failing test. |
 
 Anything else: [open an issue](https://github.com/sametdlkrn/AgentShield/issues).
 
-## Reference
+## Read more
 
-The rest of this page describes every feature in detail. You do not need it to get started. The commands are explained [above](#every-command-with-an-example).
-
-Every option of a task, approval codes, the settings file, and what AgentShield measures, such as changes that git hides: [docs/task-contracts.md](docs/task-contracts.md).
-
-## Decision report
-
-The rules behind each verdict: [docs/report.md](docs/report.md).
-
-## Several branches, and undoing work in detail
-
-[docs/several-branches.md](docs/several-branches.md)
-
-## GitHub checks
-
-GitHub can check every pull request, so that the result does not depend on your computer. In the top folder of your repository, run:
-
-```bash
-agentshield github
-```
-
-This writes the workflows and prints up to three steps with their addresses: merge the files, allow the scope check in a public repository, and import the rules that make the checks mandatory. From then on, `start` shows a line for each task that you add to a repository variable.
-
-Every pull request then gets three checks: `check` and `report` must pass, and `premerge` warns when it breaks together with another open branch. Daily use, pull requests from forks and limits: [docs/github-checks.md](docs/github-checks.md).
+- [Every command, with an example](docs/commands.md)
+- [The decision report](docs/report.md): the rules behind each verdict
+- [Task contracts, settings and approval codes](docs/task-contracts.md): every option of a task, and changes that git hides
+- [Several branches, and undoing work](docs/several-branches.md)
+- [Checking every pull request on GitHub](docs/github-checks.md)
+- [Risk levels](docs/risk-model.md)
+- [Trust and limits](docs/trust.md)
 
 ## VS Code
 

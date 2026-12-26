@@ -26,3 +26,15 @@ it("has no link in the README or the docs that leads nowhere", async () => {
   }
   expect(broken).toEqual([]);
 });
+
+it("explains every command, and can be reached from the README", async () => {
+  const source = await read("src/cli/index.ts");
+  const commands = [...source.matchAll(/\bprogram\s*\.command\("([\w-]+)"\)/g)].map(([, name]) => name);
+  expect(commands.length).toBeGreaterThan(15);
+  const text = await read("docs/commands.md");
+  expect(commands.filter((name) => !text.includes(`\`${name}`))).toEqual([]);
+  const readme = await read("README.md");
+  // How AgentShield is built and planned is for contributors.
+  const forUsers = (await pages()).filter((page) => page.startsWith("docs/") && !/architecture|roadmap/.test(page));
+  expect(forUsers.filter((page) => !readme.includes(`](${page}`))).toEqual([]);
+});

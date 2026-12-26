@@ -23,7 +23,7 @@ Neither AgentShield nor the packages it installs contain code that opens a netwo
 
 **What it cannot do**
 
-- It is not a lock. [`guard`](../README.md#a-quick-look-while-the-agent-works) stops direct edits and open writes from the terminal by Claude Code and Codex. It does not stop what a script or another program writes, and it does not cover other agents. The report shows afterwards what happened.
+- It is not a lock. [`guard`](commands.md#a-quick-look-while-the-agent-works) stops direct edits and open writes from the terminal by Claude Code and Codex. It does not stop what a script or another program writes, and it does not cover other agents. The report shows afterwards what happened.
 - It is only as good as your tests. The report lists [changed lines that no test ran](report.md#changed-lines-that-no-test-ran) and [changes that no test notices](report.md#changes-that-no-test-notices), and does not accept them without your permission, but it cannot know what a test should have asked. `ACCEPTED` does not prove that the code is free of errors.
 - It does not judge what a claim says. "Verified" means that the linked command passed. "All tests pass" can be measured that way. "The payment system is secure" cannot, whatever the exit code is.
 - A report on your computer and one on GitHub [do not cover the same](report.md#local-report-and-github-report).
