@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { closeSync, constants, existsSync, openSync, readFileSync, readSync } from "node:fs";
+import { closeSync, constants, existsSync, openSync, read, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import tty from "node:tty";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { runAcceptanceCommands, runWithin } from "./claims";
@@ -10,6 +11,8 @@ import { terminalAt } from "./terminal";
 
 // These tests start other programs, which can be very slow on Windows. The limit only ends a test that hangs.
 vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
+
+const readSome = promisify(read);
 
 /** Takes the place of the terminal: a file, or a pipe that nobody reads. */
 const terminal = vi.hoisted(() => ({ fd: undefined as number | undefined }));
@@ -58,7 +61,8 @@ it.skipIf(process.platform === "win32")("lets a command end while the terminal t
   const running = runAcceptanceCommands(root, ["node print.js"]).then((evidence) => { ended = true; return evidence; });
   await vi.waitFor(() => expect(existsSync(file("ended"))).toBe(true), { timeout: 300_000 });
   expect(ended).toBe(false);
-  for (let read = 0; read < 2_000_000;) read += readSync(terminal.fd, Buffer.alloc(65536));
+  // Reading must not hold up this process: it still has to pass on the last part of the output.
+  for (let received = 0; received < 2_000_000;) received += (await readSome(terminal.fd, Buffer.alloc(65536))).bytesRead;
   expect((await running)[0].exitCode).toBe(0);
 });
 
