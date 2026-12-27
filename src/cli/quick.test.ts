@@ -148,6 +148,28 @@ describe("quick", () => {
     expect(exitCode).toBe(0);
     expect(output).toContain("Passed:\n- src/a.test.js\nNo result");
     expect(output).toContain("- src/new.test.js");
+    expect(Object.keys(JSON.parse(await fs.readFile(path.join(root, ".git/agentshield/slow-tests.json"), "utf8")))).toEqual(["src/new.test.js"]);
+  });
+
+  it("leaves a test that was too slow last time for the end, and still names it", async () => {
+    stopAtOnce(/new\.test/);
+    await create("node --test");
+    await write("src/a.js", "module.exports = 2;\n");
+    await write("src/new.test.js", testOf("new", "true"));
+    await write(".git/agentshield/slow-tests.json", "{\"src/new.test.js\":900000}");
+    const { output } = await cli("quick", "--seconds", "600");
+    expect(output).toMatch(/Running: .*a\.test\.js[^]*Running: .*new\.test\.js/);
+    expect(output).toMatch(/No result.*:\n- src\/new\.test\.js/);
+  });
+
+  it("names the closest tests and counts the rest when many have no result", async () => {
+    stopAtOnce(/./);
+    await create("node --test");
+    await write("src/a.js", "module.exports = 2;\n");
+    for (let index = 0; index < 30; index += 1) await write(`src/t${index}.test.js`, "require('./a');\n");
+    const { output } = await cli("quick", "--seconds", "600");
+    expect(output.match(/^- src\/.*\.test\.js$/gm)).toHaveLength(20);
+    expect(output).toContain("- and 11 more test files that use the change");
   });
 
   it("names all files of a group in which a test fails", async () => {

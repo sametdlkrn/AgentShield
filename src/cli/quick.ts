@@ -21,7 +21,7 @@ async function findTask(root: string, wanted?: string): Promise<AgentTask> {
     : `No task is open. Start one with: ${commandName()} start. For a finished task, name it with --task.`);
 }
 
-/** Returns the exit code. Nothing is recorded, and no result of this is ever a verdict. */
+/** Returns the exit code. Nothing is recorded in the task, and no result of this is ever a verdict. */
 export async function quickCheck(root: string, options: { seconds: string; task?: string }): Promise<number> {
   const seconds = Number(options.seconds);
   if (!(seconds >= 1 && seconds <= 3600)) {
@@ -32,6 +32,13 @@ export async function quickCheck(root: string, options: { seconds: string; task?
   const result = await checkQuickly(root, await loadConfig(root), task, seconds, (command) => console.log(pc.dim(`\nRunning: ${command}`)));
   print(result);
   return quickExitCode(result);
+}
+
+/** In a large project hundreds of tests can use the change. The closest ones come first. */
+const MOST_NAMES = 20;
+
+function shorten(tests: string[]): string[] {
+  return tests.length > MOST_NAMES + 1 ? [...tests.slice(0, MOST_NAMES), `and ${tests.length - MOST_NAMES} more test files that use the change`] : tests;
 }
 
 function print(result: QuickCheck): void {
@@ -53,7 +60,7 @@ function print(result: QuickCheck): void {
     console.log(pc.yellow(`Nothing is known yet. ${result.reason}`));
   }
   list("Passed:", [...result.passed, ...result.testsPassed]);
-  list("No result, because the time was up, the check stopped earlier, or the file cannot be run on its own:", [...result.commandsLeft, ...result.testsLeft]);
+  list("No result, because the time was up, the check stopped earlier, or the file cannot be run on its own:", [...result.commandsLeft, ...shorten(result.testsLeft)]);
   list("No test is known to use this changed code:", result.unused);
   if (result.otherTests) {
     console.log(`Not run: ${result.otherTests} test file(s) without a known link to the change. They can still fail.`);

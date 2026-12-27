@@ -1558,4 +1558,43 @@ Tasks define what each AI coding agent is allowed to touch.
   - docs/report.md
   - CHANGELOG.md
 
+### TASK-20261226210847
+- Agent: agent
+- Status: completed
+- Scope: Choose the tests for quick more accurately
+- Summary: 
+- Base Commit: 2b86fa1b02ea7e70a4a0af7feaa6cb3ee527591d
+- Contract Digest: sha256:82146b5c74fa5d9b4ee6c114c219b1ad486ab973df015f91fc816c34538686d0
+- Commands Ran: locally (Windows, Node.js 24.15.0)
+- Ignored Files Digest: none
+- Packages Digest: sha256:41dd781f239b1fcef0769a5f91dffa4f67f74d6e9f7bba14ff9ee5a1b92839f6
+- Behavior Tests:
+  - 1 [command 3]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npx vitest run src/core/testOrder.test.ts src/core/affectedTests.test.ts src/cli/quick.test.ts src/core/relatedTests.test.ts src/docs.test.ts --bail 1
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: The test selection tests pass
+  - [verified] 3: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-27T08:58:22.259Z on sha256:0022cae459474e50e2dd358e355d2ca2bc21d6e5770f0c661ad68cd11ddd0c9e: npm run build
+  - 2: exit 0 at 2026-12-27T08:59:20.213Z on sha256:0022cae459474e50e2dd358e355d2ca2bc21d6e5770f0c661ad68cd11ddd0c9e: npx vitest run src/core/testOrder.test.ts src/core/affectedTests.test.ts src/cli/quick.test.ts src/core/relatedTests.test.ts src/docs.test.ts --bail 1
+  - 3: exit 0 at 2026-12-27T09:04:53.778Z on sha256:0022cae459474e50e2dd358e355d2ca2bc21d6e5770f0c661ad68cd11ddd0c9e: npm test -- --bail 1
+- Allowed Files:
+  - CHANGELOG.md
+  - docs/commands.md
+  - src/cli/quick.ts
+  - src/cli/quick.test.ts
+  - src/core/affectedTests.ts
+  - src/core/quickCheck.ts
+  - src/core/relatedTests.ts
+  - src/core/unnoticedChanges.ts
+  - src/core/testOrder.ts
+  - src/core/testOrder.test.ts
+  - src/core/slowTests.ts
+
 <!-- AGENTSHIELD_TASKS_END -->

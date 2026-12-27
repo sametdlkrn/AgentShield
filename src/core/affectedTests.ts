@@ -1,10 +1,11 @@
 import path from "node:path";
 import fs from "../utils/files";
 import { userGit } from "../git/workingTree";
-import { CODE_FILE, isTestFile, isTestRelated } from "./testFiles";
+import { closeness } from "./testOrder";
+import { CODE_FILE, isPackageManifest, isTestFile, isTestRelated } from "./testFiles";
 
 export interface AffectedTests {
-  /** Test files that changed or use changed code. The ones most likely to answer soon come first. */
+  /** Test files that changed or use changed code. The ones most likely to notice a mistake come first. */
   tests: string[];
   /** Changed program files that no test is known to use. */
   unused: string[];
@@ -25,7 +26,8 @@ class ProjectFiles {
   private readonly names: Set<string>;
   private readonly endings = new Map<string, string[]>();
 
-  constructor(files: string[]) {
+  /** `packages` gives the folder of each package in the project. */
+  constructor(files: string[], private readonly packages: ReadonlyMap<string, string>) {
     this.names = new Set(files);
     for (const file of files.filter((item) => SCRIPT.test(item) || PYTHON.test(item))) {
       const stem = withoutExtension(file);
@@ -50,6 +52,20 @@ class ProjectFiles {
     return found.length ? found : exact(withoutExtension(target));
   }
 
+  /** A package of this project that is imported by its own name, such as "@shop/core/price" in a project with many packages. */
+  inPackage(name: string): string[] {
+    const parts = name.split("/");
+    const length = name.startsWith("@") ? 2 : 1;
+    const folder = this.packages.get(parts.slice(0, length).join("/"));
+    if (folder === undefined) return [];
+    const rest = parts.slice(length).join("/");
+    for (const inner of ["", "src", "lib"]) {
+      const found = this.at(path.posix.join(folder, inner, rest));
+      if (found.length) return found;
+    }
+    return [];
+  }
+
   endingWith(name: string): string[] {
     return this.endings.get(name) ?? this.endings.get(withoutExtension(name)) ?? [];
   }
@@ -58,7 +74,15 @@ class ProjectFiles {
 function scriptImports(file: string, source: string, project: ProjectFiles): string[] {
   return [...source.matchAll(SCRIPT_IMPORT)].flatMap(([, name]) => name.startsWith(".")
     ? project.at(path.posix.join(path.posix.dirname(file), name))
-    : project.endingWith(name.replace(/^[@~#][^/]*\//, "")));
+    : [...project.inPackage(name), ...project.endingWith(name.replace(/^[@~#][^/]*\//, ""))]);
+}
+
+async function packageFolders(root: string, files: string[]): Promise<Map<string, string>> {
+  const named = await Promise.all(files.filter(isPackageManifest).map(async (file) => {
+    const name: unknown = (await fs.readJson(path.join(root, file)).catch(() => undefined))?.name;
+    return typeof name === "string" ? [[name, path.posix.dirname(file)] as const] : [];
+  }));
+  return new Map(named.flat());
 }
 
 function pythonImports(file: string, source: string, project: ProjectFiles): string[] {
@@ -95,18 +119,20 @@ function reach(start: string, links: ReadonlyMap<string, ReadonlySet<string>>): 
 /**
  * Follows the imports in JavaScript, TypeScript and Python files from the changed files to the tests. It reads the
  * text only, so it can miss a link, such as a test that starts the finished program. It is a guess about where to look
- * first, and never a reason to leave the other tests out for good.
+ * first, and never a reason to leave the other tests out for good. `base` is the commit from before the change.
  */
-export async function findAffectedTests(root: string, changedPaths: string[]): Promise<AffectedTests> {
+export async function findAffectedTests(root: string, changedPaths: string[], base: string | null = null): Promise<AffectedTests> {
   const listed = (await userGit(root)(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])).split("\0").filter(Boolean);
   const present = new Set((await Promise.all([...new Set([...listed, ...changedPaths])]
     .map(async (file) => ((await fs.lstat(path.join(root, file)).catch(() => undefined))?.isFile() ? [file] : [])))).flat());
   const files = [...present].sort();
-  const project = new ProjectFiles(files);
+  const project = new ProjectFiles(files, await packageFolders(root, files));
+  const testSources = new Map<string, string>();
   const imports = new Map<string, Set<string>>();
   const users = new Map<string, Set<string>>();
   await Promise.all(files.filter((file) => SCRIPT.test(file) || PYTHON.test(file)).map(async (file) => {
     const source = await fs.readFile(path.join(root, file), "utf8");
+    if (isTestFile(file)) testSources.set(file, source);
     const found = SCRIPT.test(file) ? scriptImports(file, source, project) : pythonImports(file, source, project);
     // pytest loads these by itself, for every test below their folder.
     const loaded = PYTHON.test(file) && isTestFile(file)
@@ -121,15 +147,18 @@ export async function findAffectedTests(root: string, changedPaths: string[]): P
   const changed = changedPaths.filter((file) => present.has(file));
   const affected = new Set(changed.filter(isTestFile));
   const unused: string[] = [];
-  for (const file of changed.filter((item) => !isTestFile(item))) {
+  const changedCode = changed.filter((file) => !isTestFile(file));
+  for (const file of changedCode) {
     const tests = [...reach(file, users)].filter(isTestFile);
     tests.forEach((test) => affected.add(test));
     if (!tests.length && CODE_FILE.test(file) && !isTestRelated(file)) unused.push(file);
   }
-  // A test that uses few files usually needs less time than one that loads the whole project.
-  const weight = new Map([...affected].map((test) => [test, (changed.includes(test) ? 0 : 1e9) + reach(test, imports).size]));
+  const close = await closeness(root, changedCode, base, new Map([...affected].map((test) => [test, testSources.get(test) ?? ""])));
+  // Among equally close ones, a test that uses few files usually needs less time than one that loads the whole project.
+  const order = new Map([...affected].map((test) => [test, [changed.includes(test) ? 0 : 1, -close.get(test)!, reach(test, imports).size]]));
+  const compare = (a: string, b: string) => order.get(a)!.map((value, index) => value - order.get(b)![index]).find(Boolean) ?? a.localeCompare(b);
   return {
-    tests: [...affected].sort((a, b) => weight.get(a)! - weight.get(b)! || a.localeCompare(b)),
+    tests: [...affected].sort(compare),
     unused: unused.sort(),
     others: files.filter((file) => isTestFile(file) && !affected.has(file)).length
   };
