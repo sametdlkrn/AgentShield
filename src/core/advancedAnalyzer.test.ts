@@ -1,6 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { runAdvancedAnalyzer } from "./advancedAnalyzer";
+
+// These tests start other programs, which can be very slow on Windows. The limit only ends a test that hangs.
+vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
 
 const hasPython = (() => {
   try {

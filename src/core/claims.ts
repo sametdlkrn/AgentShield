@@ -1,8 +1,9 @@
-import { ChildProcess, spawn } from "node:child_process";
+import { ChildProcess, spawn, StdioOptions } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import fs from "../utils/files";
 import { forgetGitState } from "../git/memory";
+import { TerminalOutput, terminalAt } from "./terminal";
 import { ClaimStatus, CommandEvidence, StatedReason, TaskClaim } from "./types";
 
 // "Not executable" and "not found": 126 and 127 in POSIX shells, 9009 from Windows batch files.
@@ -90,21 +91,36 @@ function runCommand(root: string, command: string, output: CommandOutput, env: N
   forgetGitState();
   return new Promise<number | null>((resolve) => {
     // shell: true means cmd.exe on Windows and /bin/sh elsewhere.
-    // Output goes straight to the terminal; it is not recorded because it may contain secrets.
+    // Output is only shown and never recorded, because it may contain secrets.
+    const shown = output === "ignore" ? [] : [output === "stderr" ? 2 as const : 1 as const, 2 as const];
+    const terminals = shown.map((fd) => terminalAt(fd));
     const child = spawn(command, {
       cwd: root,
       env,
       shell: true,
       // A group of its own, so that it can be stopped as a whole. Without a limit, Ctrl+C has to reach it as usual.
       detached: timeLimit !== undefined && process.platform !== "win32",
-      stdio: ["ignore", output === "stderr" ? 2 : output, output === "ignore" ? "ignore" : "inherit"]
+      stdio: ["ignore", ...(shown.length ? shown.map((fd, index) => (terminals[index] === undefined ? fd : "pipe")) : ["ignore", "ignore"])] as StdioOptions
+    });
+    const terminal = terminals.some((fd) => fd !== undefined) ? new TerminalOutput() : undefined;
+    [child.stdout, child.stderr].forEach((stream, index) => {
+      if (stream) terminal!.show(stream, terminals[index]!);
     });
     let stopping: Promise<void> | undefined;
     const timer = timeLimit === undefined ? undefined : setTimeout(() => { stopping = stopCommand(child); }, timeLimit);
-    child.on("error", () => { clearTimeout(timer); resolve(null); });
+    child.on("error", async () => {
+      clearTimeout(timer);
+      await terminal?.finish();
+      resolve(null);
+    });
     // On Windows a stopped command ends with a code of its own, which would look like a failure.
     // What the command started can outlive it for a moment, so this waits until all of it is gone.
-    child.on("close", (code) => { clearTimeout(timer); resolve(stopping ? stopping.then(() => null) : code); });
+    child.on("exit", async (code) => {
+      clearTimeout(timer);
+      await stopping;
+      await terminal?.finish();
+      resolve(stopping ? null : code);
+    });
   }).finally(forgetGitState);
 }
 

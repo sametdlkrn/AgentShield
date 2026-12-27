@@ -1597,4 +1597,40 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/core/testOrder.test.ts
   - src/core/slowTests.ts
 
+### TASK-20261227091302
+- Agent: agent
+- Status: completed
+- Scope: Keep commands running when the terminal stops
+- Summary: 
+- Base Commit: 898d4ae4004817d41c157cd050fc9ba276b8d1ec
+- Contract Digest: sha256:b0578e4dd230fda4521751ec61c749c34c54c294c6f36388ebdf70b332bdf7be
+- Commands Ran: locally (Windows, Node.js 24.15.0)
+- Ignored Files Digest: none
+- Packages Digest: sha256:ec11e37698bed1b73f0398638d2fa9db3e6900431f02449d44e74a62199a4ff4
+- Behavior Tests:
+  - 1 [command 3]: 
+- Protected Behaviors:
+  - Existing tests pass
+- Acceptance Commands:
+  - npm run build
+  - npx vitest run src/core/terminal.test.ts src/core/claims.test.ts src/cli/quick.test.ts --bail 1
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: The terminal tests pass
+  - [verified] 3: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-27T09:14:32.012Z on sha256:59605831871b2937b33d4a1b4a649514e03d030eff799435108f384f67080d91: npm run build
+  - 2: exit 0 at 2026-12-27T09:15:22.107Z on sha256:59605831871b2937b33d4a1b4a649514e03d030eff799435108f384f67080d91: npx vitest run src/core/terminal.test.ts src/core/claims.test.ts src/cli/quick.test.ts --bail 1
+  - 3: exit 0 at 2026-12-27T09:20:43.440Z on sha256:59605831871b2937b33d4a1b4a649514e03d030eff799435108f384f67080d91: npm test -- --bail 1
+- Allowed Files:
+  - CHANGELOG.md
+  - src/core/claims.ts
+  - src/core/terminal.ts
+  - src/core/terminal.test.ts
+  - src/core/advancedAnalyzer.test.ts
+  - src/git/directGit.test.ts
+  - src/core/namedTests.test.ts
+  - src/core/affectedTests.test.ts
+
 <!-- AGENTSHIELD_TASKS_END -->
