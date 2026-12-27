@@ -206,7 +206,7 @@ export async function findUnnoticedChanges(root: string, task: AgentTask, option
           }
           const oneRun = Date.now() - started;
           const patience = Math.max(10_000, 5 * oneRun);
-          const related = await RelatedTests.create(root, options.changedPaths!, times);
+          const related = await RelatedTests.create(root, options.changedPaths!, base, times);
           let tried = 0;
           let writes = 0;
           // Python and other tools tell versions apart by size and by the second, so each version gets a second of its own.

@@ -56,10 +56,10 @@ No result, because the time was up, the check stopped earlier, or the file canno
 Not run: 12 test file(s) without a known link to the change. They can still fail.
 ```
 
-- **It never says `ACCEPTED`.** Only `report` gives a verdict. `quick` records nothing, so `finish` and `report` run everything again.
+- **It never says `ACCEPTED`.** Only `report` gives a verdict. `quick` records nothing in the task, so `finish` and `report` run everything again.
 - **More time:** `agentshield quick --seconds 180`
 - **Exit code:** `0` when nothing wrong was found so far, `2` for a problem, `1` when nothing ran to its end.
-- **Which tests it picks:** it follows the imports in JavaScript, TypeScript and Python files. It can miss a link, for example when a test starts your finished program. Single test files work with Vitest, Jest, Mocha, `node --test` and pytest. Any other command, and one that already names files or folders, runs as it is until its time is up.
+- **Which tests it picks:** it follows the imports in JavaScript, TypeScript and Python files. It can miss a link, for example when a test starts your finished program. Changed tests run first, then those closest to the change: a test named like the changed file, or one that uses names from the changed lines. A test that was too slow for the time last time runs last. `quick` keeps those times in `.git/agentshield`. Single test files work with Vitest, Jest, Mocha, `node --test` and pytest. Any other command, and one that already names files or folders, runs as it is until its time is up.
 
 **`check`** shows how risky the present changes are and which files are outside the task. It runs no tests and changes nothing.
 

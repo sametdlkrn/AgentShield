@@ -4,6 +4,7 @@ import { runWithin, withFreshPython } from "./claims";
 import { isUnchecked } from "./content";
 import { lacksPackages } from "./packages";
 import { checkRegression } from "./regression";
+import { SlowTests } from "./slowTests";
 import { checkChanges, isCheckPassing, isVerified } from "./risk";
 import { NOTHING_CHANGED } from "./taskChange";
 import { NarrowCommand, narrowCommand } from "./testCommands";
@@ -41,7 +42,7 @@ export function nextSize(files: number, took: number, available: number): number
 
 /**
  * Looks for a mistake as fast as possible: the files outside the task first, then the commands, with only the tests
- * that belong to the change. It writes nothing down, and what it finds is never a verdict on the task.
+ * that belong to the change. It writes nothing into the task, and what it finds is never a verdict on the task.
  */
 export async function checkQuickly(
   root: string,
@@ -82,9 +83,10 @@ export async function checkQuickly(
     return { ...result, reason: "This project's packages are not installed. Install them first, for example with: npm ci", commandsLeft: task.acceptanceCommands };
   }
 
-  const affected = await findAffectedTests(root, changedPaths);
+  const affected = await findAffectedTests(root, changedPaths, task.baseCommit);
   Object.assign(result, { unused: affected.unused, otherTests: affected.others });
   let waiting = affected.tests;
+  const slow = await SlowTests.read(root);
   const steps: { command: string; narrow?: NarrowCommand }[] = [];
   for (const command of task.acceptanceCommands) {
     steps.push({ command, narrow: await narrowCommand(root, command) });
@@ -111,7 +113,8 @@ export async function checkQuickly(
         (outcome === "passed" ? result.passed : result.commandsLeft).push(command);
         continue;
       }
-      const mine = waiting.filter((file) => narrow.takes(file));
+      // A test that was too slow for this much time before would only hold up the others.
+      const mine = slow.last(waiting.filter((file) => narrow.takes(file)), (end - Date.now()) / 2);
       waiting = waiting.filter((file) => !mine.includes(file));
       // One file first: the time it needs is not known, and a stopped group gives no result at all.
       let size = 1;
@@ -125,6 +128,7 @@ export async function checkQuickly(
           return;
         }
         (outcome === "passed" ? result.testsPassed : result.testsLeft).push(...group);
+        await slow.note(group, Date.now() - started, outcome === "stopped");
         size = outcome === "passed" ? nextSize(group.length, Date.now() - started, (end - Date.now()) / 2) : 1;
       }
     }

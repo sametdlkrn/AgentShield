@@ -30,11 +30,11 @@ export class RelatedTests {
   private readonly runs = new Map<string, RelatedRun | undefined>();
   private readonly most = new Map<string, number>();
 
-  private constructor(private readonly root: string, private readonly changedPaths: string[], private readonly times: Map<string, number>) {}
+  private constructor(private readonly root: string, private readonly changedPaths: string[], private readonly base: string, private readonly times: Map<string, number>) {}
 
-  /** `times` says how many milliseconds each command takes. */
-  static async create(root: string, changedPaths: string[], times: Map<string, number>): Promise<RelatedTests> {
-    const related = new RelatedTests(root, changedPaths, times);
+  /** `base` is the commit from before the change, and `times` says how many milliseconds each command takes. */
+  static async create(root: string, changedPaths: string[], base: string, times: Map<string, number>): Promise<RelatedTests> {
+    const related = new RelatedTests(root, changedPaths, base, times);
     for (const [command, time] of times) {
       // The other runners also run a named file that the user's command leaves out, and that file proves nothing.
       const narrow = time >= WORTH_IT && await onlyRunsVitestOrJest(root, command) ? await narrowCommand(root, command) : undefined;
@@ -85,7 +85,7 @@ export class RelatedTests {
     if (!tests) {
       const changed = new Set(this.changedPaths.filter(isTestFile));
       // Tests written for this task come first: they are the most likely to notice.
-      tests = findAffectedTests(this.root, [file])
+      tests = findAffectedTests(this.root, [file], this.base)
         .then((found) => [...found.tests.filter((test) => changed.has(test)), ...found.tests.filter((test) => !changed.has(test))])
         .catch(() => []);
       this.tests.set(file, tests);
