@@ -1633,4 +1633,32 @@ Tasks define what each AI coding agent is allowed to touch.
   - src/core/namedTests.test.ts
   - src/core/affectedTests.test.ts
 
+### TASK-20261227104422
+- Agent: agent
+- Status: completed
+- Scope: Prepare version 0.9.0
+- Summary: 
+- Base Commit: 0952b8e7d2d42a37275d4470c9cd6d7fb55ce274
+- Contract Digest: sha256:d5d89f5dcaf2c13602a698409b309161f8557dc84c4e0247b0f99c3c64e518b5
+- Commands Ran: locally (Windows, Node.js 24.15.0)
+- Ignored Files Digest: none
+- Packages Digest: sha256:595f3d999f0e65d0d914a9f2f770927e75aeff7ececf39a2c01addc35240571b
+- Behavior Tests:
+  - 1 [command 2]: 
+- Protected Behaviors:
+  - Existing commands keep working
+- Acceptance Commands:
+  - npm run build
+  - npm test -- --bail 1
+- Claims:
+  - [verified] 1: The project builds
+  - [verified] 2: All tests pass
+- Evidence:
+  - 1: exit 0 at 2026-12-27T10:49:07.599Z on sha256:a2587c8971b012b8d78a7a2726669405bc8203c46be5aed9b9659fe6f726d8d2: npm run build
+  - 2: exit 0 at 2026-12-27T10:53:41.847Z on sha256:a2587c8971b012b8d78a7a2726669405bc8203c46be5aed9b9659fe6f726d8d2: npm test -- --bail 1
+- Allowed Files:
+  - package.json
+  - CHANGELOG.md
+  - src/utils/version.ts
+
 <!-- AGENTSHIELD_TASKS_END -->

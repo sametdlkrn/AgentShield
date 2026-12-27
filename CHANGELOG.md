@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 - `agentshield` without a command is now the one place to start. It shows where your task stands, offers the steps that fit, and Enter takes the usual next one: describe a task, look for a mistake, finish, get the verdict. It explains every question with an example, offers the test commands it finds, and writes a text you can give to the agent. All commands work as before. Without a terminal it only names the next step.
 - The README is much shorter and starts with that one command. Everything else is still there, in pages of its own under `docs`: every command with an example, the report, task contracts and approval codes, several branches, trust and limits.
