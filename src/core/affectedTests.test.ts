@@ -7,7 +7,8 @@ import { userGit } from "../git/workingTree";
 import { findAffectedTests } from "./affectedTests";
 import { narrowCommand } from "./testCommands";
 
-vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+// These tests start other programs, which can be very slow on Windows. The limit only ends a test that hangs.
+vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
 
 let root: string;
 async function write(files: Record<string, string>): Promise<void> {

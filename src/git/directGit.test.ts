@@ -5,6 +5,9 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { userGit, withHonestGit } from "./workingTree";
 
+// These tests start other programs, which can be very slow on Windows. The limit only ends a test that hangs.
+vi.setConfig({ testTimeout: 600_000, hookTimeout: 600_000 });
+
 const found = vi.hoisted(() => ({ command: "git" }));
 vi.mock("./gitProgram", () => ({
   findGit: (env: NodeJS.ProcessEnv) => ({
